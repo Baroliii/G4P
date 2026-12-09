@@ -41,8 +41,10 @@ h1,h2,h3{margin:0;line-height:1.1;text-wrap:balance;letter-spacing:-.02em}
 .hlogo{display:block;height:38px;width:auto;flex:none}
 .appicon{display:block;width:34px;height:34px;flex:none;border-radius:22%}
 .ahero .appicon{width:40px;height:40px;box-shadow:0 0 0 2px rgba(246,242,231,.35)}
-:root[data-theme=dark] .hlogo{background:#f6f2e7;border-radius:10px;padding:3px 7px}
-@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .hlogo{background:#f6f2e7;border-radius:10px;padding:3px 7px}}
+.hlogo.dk{display:none}
+:root[data-theme=dark] .hlogo.lt{display:none}:root[data-theme=dark] .hlogo.dk{display:block}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .hlogo.lt{display:none}:root:not([data-theme=light]) .hlogo.dk{display:block}}
+.no-dark-logo .hlogo.lt{display:block!important}
 .wm{font-weight:800;font-size:20px;letter-spacing:-.03em;display:flex;align-items:center;gap:1px}
 .wm{font-style:italic;color:light-dark(#1f4d36,#eef2ea)}
 .wm .fe{color:#6fae2f}
