@@ -126,3 +126,32 @@ e_pin:"PIN non corretto.",e_lv:"Ogni livello deve richiedere più energia del pr
 ck1:"L’ID transazione è unico",ck2:"Consegnata ≤ accumulata prima del deposito",ck3:"Punti = ⌊Wh × tasso⌋",ck4:"La batteria è registrata",ck5:"La stazione esiste",ck6:"Registrato un solo premio",
 v_nf:"Nessun buono con questo codice.",holder:"Titolare",sig_ok:"Firma del QR verificata",sig_bad:"Firma del QR non valida: possibile falsificazione",mark:"Segna come usato",marked:"Buono segnato come usato."
 };
+
+Object.assign(self.ECO_IT, {
+bs_stolen:"Bloccata: segnalata come rubata",connected:"Connesso",about:"Il progetto ECOFe",m_about:"Il progetto in una pagina",decks:"Presentazioni",m_decks:"Le nostre quattro presentazioni del Gruppo 4",about_s:"Cos’è il progetto e perché Ferrara",decks_s:"Quattro scienze, fisica, chimica e biologia",
+conn_you:"Connesso (tu)",in_use_s:"In uso",at_t:"GPS antifurto",at_last:"Ultima posizione nota",at_upd:"Aggiornata",at_stolen:"Segnalata come rubata · bloccata",at_on:"Protetta",
+at_p:"Il GPS della batteria serve solo a proteggerla dai furti. Non registra i tuoi percorsi e non c’entra con i punti: le ricompense arrivano solo dall’energia misurata da una colonnina.",
+at_seen:"Rilevata alla colonnina {s} il {d}.",at_found:"L’ho ritrovata",at_report:"Segnala furto",b_label_p2:"La colonnina legge questo ID automaticamente quando inserisci la batteria.",
+st_lead2:"Colonnine di raccolta delle batterie a Ferrara. Alla colonnina scansiona il suo QR per connetterti, inserisci la batteria: la colonnina misura l’energia e invia i punti all’app.",
+conn_to:"Connesso a {s}",open_col:"Apri la schermata della colonnina",scan_col:"Scansiona il QR di una colonnina",how_col:"Come funziona alla colonnina",
+h1:"Scansiona il QR sulla colonnina per connetterti.",h2:"Inserisci la batteria: la colonnina la prende, estrae l’energia e la misura.",h3:"I tuoi EcoPoints compaiono nell’app.",h4:"Premi Disconnetti, così la persona successiva può connettersi.",
+in_use:"In uso da un’altra persona",scan_conn:"Scansiona il QR per connetterti",e_busy:"Un’altra persona è connessa a questa colonnina. Aspetta che si disconnetta.",e_nc:"Prima connettiti a questa colonnina scansionando il suo QR.",e_stolen:"Questa batteria risulta rubata. La colonnina l’ha bloccata e ha avvisato l’operatore.",
+conn_fail:"Connessione non riuscita",conn_ok:"Connesso a {s}.",not_col:"Questo QR non è di una colonnina ECOFe.",disc_t:"Disconnesso",disc_p:"{s} è libera per la persona successiva.",sess_b:"Batterie depositate",
+col_art:"Colonnina di raccolta con alloggiamento per la batteria e contatore di energia",slot:"alloggiamento batteria",grid:"accumulo cittadino",app_pts:"punti → app",col:"Colonnina",
+not_conn:"Non sei connesso a una colonnina. Scansiona il QR di una colonnina per connetterti.",cs1:"Connesso tramite QR",cs2:"Inserisci la batteria",cs3:"La colonnina estrae e misura l’energia",cs4:"Punti caricati sull’app",cs5:"Disconnettiti per lasciare il posto al prossimo",
+refused:"La colonnina ha rifiutato questa batteria",no_pts:"Nessun punto assegnato.",ins_t:"Inserisci una batteria nella colonnina",ins_p:"La colonnina legge l’ID della batteria, la prende, estrae l’energia accumulata e misura esattamente quanta ne arriva.",insert:"Inserisci",
+measuring:"Estrazione e misura in corso…",meas_p:"Il contatore della colonnina conta l’energia che arriva davvero.",pts_loaded:"EcoPoints caricati sull’app",take_back:"Riprendo la mia batteria (scarica)",
+conn_since:"Connesso dalle {t} · {n} batterie sostitutive qui",sess_sum:"In questa sessione: {n} batterie · {w} Wh · {p} punti",disconnect_col:"Disconnetti dalla colonnina",auto_disc:"Se te ne dimentichi, vieni disconnesso automaticamente dopo 15 minuti di inattività.",
+scan_sim:"Simula la scansione di {s} (demo)",cam_off2:"Qui la fotocamera non è disponibile (l’anteprima di Claude la blocca). Carica una foto o usa la scansione simulata.",
+goals_t:"Obiettivi settimanali",no_bonus:"Nessun punto bonus",reached:"Raggiunto",goals_p:"Gli obiettivi servono solo come motivazione. Gli EcoPoints arrivano solo dall’energia misurata a una colonnina.",
+f5s2:"il QR ti connette · misura l’energia che estrae",ka2b:"Ogni colonnina ha un QR che apre una connessione per una persona alla volta. Ogni buono codifica codice, titolare e una firma hash che solo il server può produrre.",
+k4:"GPS solo antifurto",ka4:"Il GPS della batteria comunica la posizione solo per ritrovare e bloccare una batteria rubata. I percorsi non vengono tracciati e i punti non dipendono mai dalla posizione.",
+al_seen:"Batteria rubata {id} rilevata a {s}",al_stolen:"Batteria {id} segnalata come rubata",session:"Connessione",since:"dalle",kick:"Disconnetti",free:"Libera",col_qr:"QR della colonnina",stolen_s:"Rubata",
+cy1:"Trasporto sostenibile",cy2:"Elettricità",cy3:"Ricompense",cy_a:"Un ciclo: il trasporto sostenibile genera elettricità, l’elettricità genera ricompense, le ricompense incoraggiano altro trasporto sostenibile",cy_c:"un ciclo continuo",
+decks_lead:"Le nostre presentazioni del Gruppo 4. Aprine una e scorri le slide.",n_slides:"{n} slide",slide_n:"Slide {n}",all_decks:"Tutte le presentazioni",
+ds8b:"Scansiona il QR della colonnina",dd8b:"Il telefono si connette alla colonnina. Può essere connessa una sola persona alla volta.",da8b:"Scansiona il QR",
+ds9b:"Inserisci la batteria",dd9b:"La colonnina prende la batteria, estrae l’energia e misura quanta ne arriva.",da9b:"Inserisci la batteria",
+ds10b:"Arrivano i punti, poi disconnettiti",dd10b:"Gli EcoPoints per l’energia misurata vengono caricati sull’app. Disconnettendoti liberi la colonnina per la persona successiva.",da10b:"Disconnetti",
+took_back:"Batteria di nuovo sulla bici, scarica e pronta da caricare.",at_q:"Segnalare questa batteria come rubata?",at_qp:"Verrà bloccata: nessuna colonnina la accetterà e, se qualcuno la inserisce, la colonnina la trattiene e avvisa l’operatore.",at_ok:"Batteria sbloccata.",
+qr_p:"Stampa questo codice sulla colonnina, oppure mostralo su un secondo schermo e scansionalo con un telefono durante la presentazione."
+});
