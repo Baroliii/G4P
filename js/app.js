@@ -133,7 +133,6 @@ function genDemo(db) {
     }
   }
   b.stored = E.r2(Math.max(stored, 31.4)); if (b.depositSeq === b.chargeSeq) b.chargeSeq++;
-  db.ledger.push({ id: 'L-welcome-demo', uid: 'demo', t: u.created, kind: 'promo', pts: db.settings.welcomeBonus, ref: 'welcome', label: 'welcome' });
   const v1 = REWARDS[0]; issueVoucher(db, u, db.rewards.find(x => x.id === v1.id), Math.max(ms + 36e5, t - 3 * 864e5));
   db.journeys.push({ id: uid(), uid: 'demo', type: 'walk', start: t - 2 * 864e5, end: t - 2 * 864e5 + 35 * 6e4, dur: 35, steps: 4200, km: 3.15, kmEst: true, source: 'manual' });
 }
@@ -157,6 +156,8 @@ if (!DB || DB.v !== 2) { const lang = DB && DB.lang; DB = fresh(); if (lang) DB.
 DB.settings = { ...JSON.parse(JSON.stringify(DEF)), ...DB.settings, levels: { ...DEF.levels, ...(DB.settings || {}).levels }, devices: { ...DEF.devices, ...(DB.settings || {}).devices } };
 if (!DB.seeded) seedWorld(DB);
 if (!DB.lastMonth) DB.lastMonth = E.monthKey(now());
+if (!DB.v3) { const tt = DB.stations.find(s => s.id === 'ST-TT'); if (tt) tt.session = { uid: 'sample-3', since: Date.now(), last: Date.now(), fixed: true, deposits: [] }; for (const b of Object.values(DB.batteries)) if (!b.gps) { const s = b.owner.startsWith('station:') && DB.stations.find(x => 'station:' + x.id === b.owner); b.gps = s ? { lat: s.lat, lng: s.lng, t: Date.now() } : { lat: 44.832 + Math.random() * 0.016, lng: 11.608 + Math.random() * 0.026, t: Date.now() - Math.random() * 36e5 }; } DB.v3 = true; }
+DB.stations.forEach(s => { if (s.session && !s.session.fixed && Date.now() - s.session.last > 15 * 60e3) s.session = null; });
 const save = () => store.save(DB);
 save();
 
@@ -203,7 +204,7 @@ const bState = b => b ? E.batteryState({ ...b, stored: bStored(b) }, { charging:
 const ridesOf = u => DB.rides.filter(r => r.uid === u.id);
 const kmIn = (u, from = 0, to = Infinity) => sum(ridesOf(u).filter(r => r.start >= from && r.start < to), 'km') + sum(DB.journeys.filter(j => j.uid === u.id && j.type === 'cycle' && j.start >= from && j.start < to), 'km');
 const kmAll = (u, from = 0, to = Infinity) => kmIn(u, from, to) + sum(DB.journeys.filter(j => j.uid === u.id && j.type === 'walk' && j.start >= from && j.start < to), 'km');
-function syncStation(s) { s.status = s.maint ? 'unavailable' : (s.slotsFree <= 1 ? 'busy' : 'available'); return s; }
+function syncStation(s) { const live = E.sessionLive(s, now()); if (s.session && !live) s.session = null; s.status = s.maint ? 'unavailable' : (live || s.slotsFree <= 1 ? 'busy' : 'available'); return s; }
 const stationInv = s => Object.values(DB.batteries).filter(b => b.owner === 'station:' + s.id && !b.maintenance);
 const stationWh = s => E.r2(sum(DB.deposits.filter(d => d.stationId === s.id), 'delivered'));
 const rankOf = (u, mk = curMonth()) => { const r = E.ranking(DB, mk, 'user'); const i = r.findIndex(x => x.key === u.id); return { pos: i + 1, of: r.length, row: r[i] }; };
@@ -238,8 +239,8 @@ const wordmark = () => `<span class="wm">ECO<span class="fe">Fe</span></span>`;
 const appIcon = () => `<img class="appicon" src="assets/ecofe-icon-192.png" alt="ECOFe" width="40" height="40" data-fallback="icon">`;
 const headerLogo = () => `<img class="hlogo lt" src="assets/ecofe-logo-header.png" alt="ECOFe" height="38" data-fallback="logo"><img class="hlogo dk" src="assets/ecofe-logo-header-dark.png" alt="ECOFe" height="38" data-fallback="drop">`;
 document.addEventListener('error', e => { const el = e.target; if (el && el.tagName === 'IMG' && el.dataset && el.dataset.fallback === 'drop') { document.documentElement.classList.add('no-dark-logo'); el.remove(); return; } if (el && el.tagName === 'IMG' && el.dataset && el.dataset.fallback) { const sp = document.createElement('span'); sp.className = 'row'; sp.style.gap = '8px'; sp.innerHTML = el.dataset.fallback === 'icon' ? logo() : logo() + wordmark(); el.replaceWith(sp); } }, true);
-const stateLabel = s => ({ none: t('bs_none', 'No battery'), empty: t('bs_empty', 'Empty'), charging: t('bs_charging', 'Charging'), partial: t('bs_partial', 'Partially charged'), full: t('bs_full', 'Fully charged'), disconnected: t('bs_disc', 'Disconnected'), ready: t('bs_ready', 'Ready for deposit'), deposited: t('bs_dep', 'Deposited'), maintenance: t('bs_maint', 'Needs maintenance') }[s]);
-const stateIcon = s => ({ none: 'plus', empty: 'battery', charging: 'zap', full: 'battery-full', disconnected: 'unplug', ready: 'plug-zap', deposited: 'circle-check', maintenance: 'wrench', partial: '' }[s]);
+const stateLabel = s => ({ none: t('bs_none', 'No battery'), empty: t('bs_empty', 'Empty'), charging: t('bs_charging', 'Charging'), partial: t('bs_partial', 'Partially charged'), full: t('bs_full', 'Fully charged'), disconnected: t('bs_disc', 'Disconnected'), ready: t('bs_ready', 'Ready for deposit'), deposited: t('bs_dep', 'Deposited'), maintenance: t('bs_maint', 'Needs maintenance'), stolen: t('bs_stolen', 'Locked: reported stolen') }[s]);
+const stateIcon = s => ({ none: 'plus', empty: 'battery', charging: 'zap', full: 'battery-full', disconnected: 'unplug', ready: 'plug-zap', deposited: 'circle-check', maintenance: 'wrench', stolen: 'lock', partial: '' }[s]);
 function battery(b, h = 190) {
   const st = bState(b), p = b ? E.clamp(bStored(b) / effCap(b), 0, 1) : 0, i = stateIcon(st);
   return `<div class="batt ${st}" style="--p:${st === 'deposited' ? 0.04 : p};--h:${h}px" role="img" aria-label="${stateLabel(st)} ${Math.round(p * 100)}%"><div class="cap"></div><div class="body"><div class="fill"></div><div class="seg4"></div><div class="mid">${i ? ic(i) : ''}<b>${b ? Math.round(p * 100) + '%' : '—'}</b></div></div></div>`;
@@ -295,29 +296,33 @@ function qrSvg(text, cls = 'qr') {
    ========================================================= */
 function render() {
   const u = me();
-  if (MAP) { MAP.remove(); MAP = null; }
-  if (!u) { app.innerHTML = vAuth(); icons(); renderDemo(); return; }
-  const views = { home: vHome, energy: vEnergy, stations: vStations, rewards: vRewards, board: vBoard, community: vCommunity, science: vScience, muni: vMuni, profile: vProfile, history: vHistory };
+  if (MAP) { MAP.remove(); MAP = null; } if (BMAP) { BMAP.remove(); BMAP = null; }
+  if (!u) { app.classList.remove('wide'); app.innerHTML = vAuth(); icons(); renderDemo(); return; }
+  const views = { home: vHome, energy: vEnergy, stations: vStations, column: vColumn, rewards: vRewards, board: vBoard, community: vCommunity, science: vScience, muni: vMuni, profile: vProfile, history: vHistory, about: vAbout, decks: vDecks, deck: vDeck };
+  app.classList.toggle('wide', V.view === 'deck');
   app.innerHTML = header(u) + `<main class="screen">${(views[V.view] || vHome)(u)}</main>` + nav();
   icons(); mountCharts();
   if (V.view === 'stations') initMap();
+  if (V.view === 'energy' && V.eTab === 'battery') initBattMap();
+  if (V.view === 'deck') initDeck();
   if (V.view === 'energy' && R.on) updRide();
   tick(); renderDemo();
 }
 function header(u) {
   const sim = DB.clockOffset ? `<button class="pill sm live" data-act="realtime" title="${t('sim_clock', 'Simulated date')}">${ic('calendar')}${fD(now())}</button>` : '';
   return `<header class="top"><button class="brand" data-act="nav" data-v="home" aria-label="ECOFe">${headerLogo()}</button>
-  ${R.on ? `<button class="pill sm rec" data-act="nav" data-v="energy"><span class="dot"></span>${t('riding', 'Riding')}</button>` : sim}
+  ${R.on ? `<button class="pill sm rec" data-act="nav" data-v="energy"><span class="dot"></span>${t('riding', 'Riding')}</button>` : mySession(u) ? `<button class="pill sm live" data-act="nav" data-v="column"><span class="dot"></span>${t('connected', 'Connected')}</button>` : sim}
   <button class="iconbtn" data-act="menu" aria-label="${t('menu', 'Menu')}">${ic('layout-grid')}</button>
   <button class="av" style="background:${u.color}" data-act="nav" data-v="profile" aria-label="${t('profile', 'Profile')}">${esc(u.name.slice(0, 1).toUpperCase())}</button></header>`;
 }
 function nav() {
   const it = [['home', 'house', t('n_home', 'Home')], ['energy', 'battery-charging', t('n_energy', 'My Energy')], ['stations', 'map-pinned', t('n_st', 'Stations')], ['rewards', 'gift', t('n_rew', 'Rewards')], ['board', 'trophy', t('n_board', 'Leaderboard')]];
   const u = me(), b = u && activeBatt(u), ready = b && ['ready', 'full'].includes(bState(b));
-  return `<nav class="nav">${it.map(([v, i, l]) => `<button class="${V.view === v ? 'on' : ''}" data-act="nav" data-v="${v}">${ic(i)}${l}${v === 'stations' && ready ? '<span class="badge"></span>' : ''}</button>`).join('')}</nav>`;
+  const cur = V.view === 'column' ? 'stations' : V.view;
+  return `<nav class="nav">${it.map(([v, i, l]) => `<button class="${cur === v ? 'on' : ''}" data-act="nav" data-v="${v}">${ic(i)}${l}${v === 'stations' && ready ? '<span class="badge"></span>' : ''}</button>`).join('')}</nav>`;
 }
 function menu() {
-  const items = [['profile', 'user', t('profile', 'Profile'), t('m_prof', 'Account, history, language')], ['community', 'lamp', t('pf', 'Powering Ferrara'), t('m_pf', 'What the city’s energy could run')], ['science', 'atom', t('sci', 'The Science Behind ECOFe'), t('m_sci', 'Physics, chemistry, biology, computing')], ['demo', 'presentation', t('demo', 'Live Demo'), t('m_demo', 'Guided 14-step presentation mode')], ['muni', 'landmark', t('muni', 'Municipality dashboard'), t('m_muni', 'Stations, batteries, rewards, settings')]];
+  const items = [['about', 'info', t('about', 'About ECOFe'), t('m_about', 'The project in one page')], ['decks', 'presentation', t('decks', 'Presentations'), t('m_decks', 'Our four Group 4 presentations')], ['profile', 'user', t('profile', 'Profile'), t('m_prof', 'Account, history, language')], ['community', 'lamp', t('pf', 'Powering Ferrara'), t('m_pf', 'What the city’s energy could run')], ['science', 'atom', t('sci', 'The Science Behind ECOFe'), t('m_sci', 'Physics, chemistry, biology, computing')], ['demo', 'presentation', t('demo', 'Live Demo'), t('m_demo', 'Guided 14-step presentation mode')], ['muni', 'landmark', t('muni', 'Municipality dashboard'), t('m_muni', 'Stations, batteries, rewards, settings')]];
   sheet(`<h2>${t('menu', 'Menu')}</h2><div style="margin-top:8px">${items.map(([v, i, l, d]) => `<button class="item" data-act="${v === 'demo' ? 'demostart' : 'navclose'}" data-v="${v}"><span class="bico">${ic(i)}</span><span class="mid"><span class="tt">${l}</span><span class="ds">${d}</span></span>${ic('chevron-right')}</button>`).join('')}
   <button class="item" data-act="lang"><span class="bico" style="background:var(--card2);color:var(--forest2)">${ic('globe')}</span><span class="mid"><span class="tt">${t('lang', 'Language')}</span><span class="ds">${DB.lang === 'it' ? 'Italiano' : 'English'}</span></span>${ic('chevron-right')}</button></div>`);
 }
@@ -392,6 +397,8 @@ function vHome(u) {
   <div class="sec"><h2>${t('recs', 'Recommended rewards')}</h2><button class="link" data-act="nav" data-v="rewards">${t('all', 'See all')}</button></div>
   <div class="hs">${recs.map(r => rCard(u, r)).join('')}</div>
   <button class="tile" data-act="demostart"><span class="bico" style="background:var(--lime);color:var(--char)">${ic('presentation')}</span><span class="mid"><b>${t('demo', 'Live Demo')}</b><span class="sub">${t('demo_s', 'Walk through the whole ECOFe ecosystem in 14 steps')}</span></span>${ic('chevron-right')}</button>
+  <button class="tile" data-act="nav" data-v="about"><span class="bico" style="background:#1f4d36">${ic('info')}</span><span class="mid"><b>${t('about', 'About ECOFe')}</b><span class="sub">${t('about_s', 'What the project is and why Ferrara')}</span></span>${ic('chevron-right')}</button>
+  <button class="tile" data-act="nav" data-v="decks"><span class="bico" style="background:#c27a2c">${ic('presentation')}</span><span class="mid"><b>${t('decks', 'Presentations')}</b><span class="sub">${t('decks_s', 'Four sciences, physics, chemistry and biology')}</span></span>${ic('chevron-right')}</button>
   <button class="tile" data-act="nav" data-v="community"><span class="bico">${ic('lamp')}</span><span class="mid"><b>${t('pf', 'Powering Ferrara')}</b><span class="sub">${t('pf_s', '{w} collected by the community so far', { w: fWh(community().wh) })}</span></span>${ic('chevron-right')}</button>
   <button class="tile" data-act="nav" data-v="science"><span class="bico" style="background:#5b6fa8">${ic('atom')}</span><span class="mid"><b>${t('sci', 'The Science Behind ECOFe')}</b><span class="sub">${t('sci_s', 'Induction, batteries, health and data')}</span></span>${ic('chevron-right')}</button>
   <div class="foot"><b>${t('slogan', 'Powering the city, one ride at a time.')}</b>${t('foot', 'Prototype · all stations, batteries and offers are simulated')}</div>`;
@@ -410,7 +417,7 @@ function homeChart(u) {
 }
 function nearStations() { const L = [...DB.stations]; if (V.loc) L.sort((a, b) => hav(V.loc, [a.lat, a.lng]) - hav(V.loc, [b.lat, b.lng])); else L.sort((a, b) => ({ available: 0, busy: 1, unavailable: 2 }[a.status] - { available: 0, busy: 1, unavailable: 2 }[b.status])); return L; }
 const stLabel = s => ({ available: t('s_av', 'Available'), busy: t('s_busy', 'Busy'), unavailable: t('s_un', 'Unavailable') }[s]);
-function stationRow(s) { return `<button class="item" data-act="station" data-id="${s.id}"><span class="sdot s-${s.status}"></span><span class="mid"><span class="tt">${esc(s.name)}</span><span class="ds">${stLabel(s.status)} · ${t('slots_n', '{n} free slots', { n: s.slotsFree })} · ${t('inv_n', '{n} exchange batteries', { n: stationInv(s).length })}</span></span>${V.loc ? `<b class="pp">${nf(hav(V.loc, [s.lat, s.lng]), 1)} km</b>` : ''}${ic('chevron-right')}</button>`; }
+function stationRow(s) { const live = E.sessionLive(s, now()), mine = live && me() && s.session.uid === me().id; return `<button class="item" data-act="station" data-id="${s.id}"><span class="sdot s-${s.status}"></span><span class="mid"><span class="tt">${esc(s.name)}</span><span class="ds">${s.maint ? stLabel('unavailable') : mine ? t('conn_you', 'Connected (you)') : live ? t('in_use_s', 'In use') : stLabel(s.status)} · ${t('slots_n', '{n} free slots', { n: s.slotsFree })} · ${t('inv_n', '{n} exchange batteries', { n: stationInv(s).length })}</span></span>${V.loc ? `<b class="pp">${nf(hav(V.loc, [s.lat, s.lng]), 1)} km</b>` : ''}${ic('chevron-right')}</button>`; }
 
 /* =========================================================
    My Energy
@@ -447,7 +454,6 @@ function eRide(u) {
   <div class="rng"><label for="pe">${t('geneff', 'Generator efficiency')}</label><b id="pev">${Math.round(P.genEff * 100)}%</b></div><input type="range" id="pe" min="20" max="95" step="1" value="${Math.round(P.genEff * 100)}" data-in="prm" data-k="genEff">
   <div class="rng"><label for="ps">${t('tspeed', 'Target cycling speed')}</label><b id="psv">${P.targetKmh} km/h</b></div><input type="range" id="ps" min="8" max="30" step="1" value="${P.targetKmh}" data-in="prm" data-k="targetKmh">
   <label class="f">${t('accel', 'Time acceleration')}</label><div class="chips">${[1, 10, 60, 300].map(m => `<button class="chip ${P.accel === m ? 'on' : ''}" data-act="accel" data-v="${m}">×${m}</button>`).join('')}</div>
-  <label class="f">${t('speed_src', 'Speed and distance from')}</label><div class="seg"><button class="${P.speedSource === 'sim' ? 'on' : ''}" data-act="spsrc" data-v="sim">${t('src_sim', 'Simulation')}</button><button class="${P.speedSource === 'gps' ? 'on' : ''}" data-act="spsrc" data-v="gps">${t('src_gps', 'Phone GPS')}</button></div>
   <div class="formula" id="pform">P<sub>elec</sub> = ${P.mechW} W × ${nf(P.genEff, 2)} = <b>${nf(elec, 1)} W</b> · ${t('stored_rate', 'stored at')} × ${nf(S().chargeEff, 2)} = <b>${nf(elec * S().chargeEff, 1)} W</b></div>
   <p class="sub" style="margin:10px 0 0">${t('effort', 'Extra effort: at {v} km/h the generator adds about {f} N of resistance (F = P ÷ v). Generating electricity takes work from the rider — it is never free energy.', { v: P.targetKmh, f: nf(E.extraForce(P.mechW, P.targetKmh), 1) })}</p></div>
   <div class="card"><div class="row sp"><h3>${ic('cpu')}${t('telemetry', 'Telemetry frame')}</h3>${simTag()}</div><pre class="json" id="rJson">${esc(JSON.stringify(R.frame || sampleFrame(u), null, 2))}</pre>
@@ -471,7 +477,14 @@ function eBattery(u) {
   <div class="kv"><span>${t('est_gen', 'Estimated generation while cycling')}</span><b>${nf(pe, 1)} W</b></div>
   <div class="kv"><span>${t('ttf', 'Estimated time until full')}</span><b>${isFinite(ttf) ? (ttf < 1 / 60 ? t('full_now', 'full') : Math.floor(ttf) + ' h ' + pad(Math.round(ttf % 1 * 60)) + ' min') : '—'}</b></div>
   <div class="kv"><span>${t('registered', 'Registered')}</span><b>${fD(b.registered, { day: 'numeric', month: 'short', year: 'numeric' })}</b></div></div>
-  <div class="card"><h3>${ic('qr-code')}${t('b_label', 'Battery label')}</h3><p class="sub" style="margin:6px 0 0">${t('b_label_p', 'Stations scan this code to identify the battery. You can also type the ID.')}</p>${qrSvg('ECOFE-BAT:' + b.id)}<div class="code" style="font-size:16px">${esc(b.id)}</div></div>
+  <div class="card"><div class="row sp"><h3>${ic('shield')}${t('at_t', 'Anti-theft GPS')}</h3>${simTag()}</div>
+  <div id="bmap" style="height:190px;border-radius:16px;margin-top:12px;background:var(--card2)"></div>
+  <div class="kv" style="margin-top:6px"><span>${t('at_last', 'Last known position')}</span><b>${b.gps ? nf(b.gps.lat, 4) + ', ' + nf(b.gps.lng, 4) : '—'}</b></div><div class="kv"><span>${t('at_upd', 'Updated')}</span><b>${b.gps ? fDT(b.gps.t) : '—'}</b></div>
+  <div class="kv"><span>${t('status', 'Status')}</span><b>${b.stolen ? `<span class="tag bad">${t('at_stolen', 'Reported stolen · locked')}</span>` : `<span class="tag">${ic('shield-check')}${t('at_on', 'Protected')}</span>`}</b></div>
+  <p class="sub" style="margin:10px 0 0">${t('at_p', 'The battery’s GPS is used only to protect it from theft. It doesn’t record your journeys and has nothing to do with points: rewards come only from the energy a column measures.')}</p>
+  ${b.seen ? `<ul class="errs ok"><li>${ic('map-pinned')}<span>${t('at_seen', 'Detected at the {s} column on {d}.', { s: esc((DB.stations.find(x => x.id === b.seen.stationId) || {}).name), d: fDT(b.seen.t) })}</span></li></ul>` : ''}
+  <div class="btns">${b.stolen ? `<button class="btn" data-act="found" data-id="${b.id}">${ic('check')}${t('at_found', 'I’ve found it')}</button>` : `<button class="btn bad" data-act="stolen" data-id="${b.id}">${ic('siren')}${t('at_report', 'Report stolen')}</button>`}</div></div>
+  <div class="card"><h3>${ic('qr-code')}${t('b_label', 'Battery label')}</h3><p class="sub" style="margin:6px 0 0">${t('b_label_p2', 'The column reads this ID automatically when you insert the battery.')}</p>${qrSvg('ECOFE-BAT:' + b.id)}<div class="code" style="font-size:16px">${esc(b.id)}</div></div>
   <div class="card"><h3>${ic('history')}${t('ch_hist', 'Charging history')}</h3><div class="list">${hist.length ? hist.map(h => `<div class="item" style="cursor:default"><span class="bico" style="background:${h.kind === 'deposit' ? 'var(--lime)' : 'var(--forest2)'};color:${h.kind === 'deposit' ? 'var(--char)' : '#fff'}">${ic(h.kind === 'deposit' ? 'package' : h.kind === 'register' ? 'plus' : 'zap')}</span><span class="mid"><span class="tt">${h.kind === 'deposit' ? t('h_dep', 'Deposited at a station') : h.kind === 'register' ? t('h_reg', 'Registered') : t('h_chg', 'Charged while cycling')}</span><span class="ds">${fDT(h.t)}</span></span><b class="pp">${h.wh != null ? (h.kind === 'deposit' ? '−' : '+') + nf(h.wh, 1) + ' Wh' : ''}</b></div>`).join('') : `<div class="empty">${t('no_hist', 'No charging history yet.')}</div>`}</div></div>
   <div class="btns"><button class="btn ghost" data-act="report" data-kind="battery">${ic('triangle-alert')}${t('report', 'Report a problem')}</button><button class="btn ghost" data-act="replace">${ic('repeat')}${t('replace', 'Register replacement')}</button></div>`;
 }
@@ -546,6 +559,7 @@ function endRide() {
   b.charging = false; b.stored = E.r2(st.stored);
   if (st.addedWh > 0.005) { b.chargeSeq = (b.chargeSeq || 0) + 1; E.wear(b, st.addedWh); b.history.push({ t: now(), kind: 'charge', wh: E.r2(st.addedWh) }); }
   const step = Math.max(1, Math.ceil(R.samples.length / 120));
+  b.gps = { lat: 44.832 + Math.random() * 0.016, lng: 11.608 + Math.random() * 0.026, t: now() };
   const ride = { id: 'R-' + uid(), uid: u.id, batteryId: b.id, bikeId: u.bikeId, start: R.start, end: now(), simSec: Math.round(st.simSec), km: E.r2(st.km), avgKmh: st.simSec ? E.r2(st.km / (st.simSec / 3600)) : 0, mechWh: E.r2(st.mechWh), genWh: E.r2(st.genWh), addedWh: E.r2(st.addedWh), chargeLoss: E.r2(st.chargeLoss), rejected: E.r2(st.rejected), source: R.prm.speedSource === 'gps' ? 'gps+sim' : 'simulated', params: { mechW: R.prm.mechW, genEff: R.prm.genEff, chargeEff: S().chargeEff, accel: R.prm.accel }, samples: R.samples.filter((_, i) => i % step === 0).map(x => ({ s: Math.round(x.s), p: E.r2(x.p) })) };
   if (st.simSec >= 30) DB.rides.push(ride);
   Object.assign(R, { on: false, paused: false, fullNoted: false }); save(); render();
@@ -587,7 +601,9 @@ function stopGps() { if (GPS != null) try { navigator.geolocation.clearWatch(GPS
 let MAP = null;
 function vStations(u) {
   const b = activeBatt(u), st = bState(b);
-  return `<h1 class="pt">${t('n_st', 'Stations')}</h1><p class="lead">${t('st_lead', 'Battery collection stations across Ferrara. Tap a marker to deposit or exchange a battery.')}</p>
+  const ms = mySession(u);
+  return `<h1 class="pt">${t('n_st', 'Stations')}</h1><p class="lead">${t('st_lead2', 'Battery collection columns across Ferrara. At a column, scan its QR code to connect, insert your battery, and the column measures the energy and sends the points to the app.')}</p>
+  ${ms ? `<button class="tile" data-act="nav" data-v="column" style="background:var(--limel)"><span class="bico" style="background:var(--lime);color:var(--char)">${ic('plug-zap')}</span><span class="mid"><b>${t('conn_to', 'Connected to {s}', { s: esc(ms.name) })}</b><span class="sub">${t('open_col', 'Open the column screen')}</span></span>${ic('chevron-right')}</button>` : `<button class="btn lime wide" style="margin-top:14px" data-act="col-scan">${ic('scan-line')}${t('scan_col', 'Scan a column’s QR code')}</button>`}
   ${b && (st === 'ready' || st === 'full') ? `<div class="card" style="display:flex;gap:12px;align-items:center;background:var(--limel);box-shadow:none">${battery(b, 60)}<div style="flex:1"><b>${t('ready_dep', '{w} Wh ready to deliver', { w: nf(b.stored, 1) })}</b><div class="sub">${t('ready_dep_s', '≈ {p} EcoPoints after verification', { p: nf(E.pointsForWh(b.stored * 0.92, S().whRate)) })}</div></div></div>` : ''}
   <div id="map" role="region" aria-label="${t('map_l', 'Map of collection stations in Ferrara')}"></div>
   <div class="legend"><span><i style="background:#3f9a4a"></i>${t('s_av', 'Available')}</span><span><i style="background:#e0a526"></i>${t('s_busy', 'Busy')}</span><span><i style="background:#c9502b"></i>${t('s_un', 'Unavailable')}</span><span><i style="background:#3d7bd9"></i>${t('you', 'You')}</span></div>
@@ -614,15 +630,28 @@ function initMap() {
   const m = MAP, focus = V.focus, fit = () => { if (MAP !== m) return; m.invalidateSize({ animate: false }); if (!focus) m.fitBounds(L.latLngBounds(DB.stations.map(s => [s.lat, s.lng]).concat(V.loc ? [V.loc] : [])), { padding: [28, 28], animate: false }); };
   fit(); setTimeout(fit, 80); V.focus = null;
 }
+let BMAP = null;
+function initBattMap() {
+  const el = $('#bmap'), b = activeBatt(me()); if (!el || !b || !b.gps) return;
+  if (!window.L) { el.innerHTML = `<div class="empty">${t('map_off', 'The map library could not load. The station list below still works.')}</div>`; return; }
+  BMAP = L.map(el, { zoomControl: false, attributionControl: true, dragging: false, scrollWheelZoom: false, zoomAnimation: false, fadeAnimation: false }).setView([b.gps.lat, b.gps.lng], 15);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap' }).addTo(BMAP);
+  BMAP.attributionControl.setPrefix(false);
+  L.polygon(WALLS, { color: '#2f6a4b', weight: 2, fillOpacity: 0.06, dashArray: '5 5' }).addTo(BMAP);
+  L.circle([b.gps.lat, b.gps.lng], { radius: 60, color: b.stolen ? '#c9502b' : '#2f6a4b', weight: 1, fillOpacity: 0.15 }).addTo(BMAP);
+  L.marker([b.gps.lat, b.gps.lng], { icon: L.divIcon({ className: '', html: `<div class="mk ${b.stolen ? 'unavailable' : 'available'}"><span>⚡</span></div>`, iconSize: [30, 30], iconAnchor: [15, 30] }) }).addTo(BMAP);
+  setTimeout(() => BMAP && BMAP.invalidateSize({ animate: false }), 60);
+}
 function showStation(id) {
-  const s = DB.stations.find(x => x.id === id); if (!s) return; const u = me(), inv = stationInv(s).length;
+  const s = DB.stations.find(x => x.id === id); if (!s) return; const u = me(), inv = stationInv(s).length, live = E.sessionLive(s, now()), mine = live && s.session.uid === u.id, busy = live && !mine;
   const from = V.loc ? V.loc.join(',') : '', dir = `https://www.openstreetmap.org/directions?engine=fossgis_osrm_bike&route=${encodeURIComponent(from + ';' + s.lat + ',' + s.lng)}`;
   sheet(`<div class="row sp"><h2>${esc(s.name)}</h2><span class="tag ${s.status === 'available' ? '' : s.status === 'busy' ? 'amber' : 'bad'}"><span class="sdot s-${s.status}" style="width:8px;height:8px;box-shadow:none"></span>${stLabel(s.status)}</span></div>
   <p class="sub" style="margin:4px 0 0">${esc(s.addr)}, Ferrara${V.loc ? ' · ' + nf(hav(V.loc, [s.lat, s.lng]), 2) + ' km ' + t('away', 'away') : ''}</p>
   ${s.maint ? `<ul class="errs"><li>${ic('wrench')}<span>${esc(s.maint)}</span></li></ul>` : ''}
   <div class="kv" style="margin-top:8px"><span>${t('hours', 'Opening hours')}</span><b>${s.hours}</b></div><div class="kv"><span>${t('slots', 'Free exchange slots')}</span><b>${s.slotsFree} / ${s.slots}</b></div><div class="kv"><span>${t('inv', 'Replacement batteries available')}</span><b>${inv}</b></div><div class="kv"><span>${t('collected', 'Energy collected')}</span><b>${fWh(stationWh(s))}</b></div><div class="kv"><span>${t('eff', 'Transfer efficiency')}</span><b>${Math.round(s.eff * 100)}%</b></div>
+  <div class="card" style="box-shadow:none;background:var(--card2);margin-top:12px"><b>${t('how_col', 'How it works at the column')}</b>${[t('h1', 'Scan the QR code on the column to connect.'), t('h2', 'Insert your battery: the column takes it, extracts the energy and measures it.'), t('h3', 'Your EcoPoints appear in the app.'), t('h4', 'Tap Disconnect so the next person can connect.')].map((x, i) => `<div class="row" style="margin-top:8px;align-items:flex-start"><span class="coin" style="font-size:12px;font-weight:800">${i + 1}</span><span class="sub">${x}</span></div>`).join('')}</div>
   ${simNote(t('st_demo', 'Demonstration locations only — these are not existing municipal infrastructure.'))}
-  <div class="btns"><button class="btn lime" data-act="dep-start" data-id="${s.id}" ${s.status === 'unavailable' ? 'disabled' : ''}>${ic('package')}${t('dep', 'Deposit battery')}</button><button class="btn" data-act="dep-start" data-id="${s.id}" data-ex="1" ${s.status === 'unavailable' || !inv ? 'disabled' : ''}>${ic('repeat')}${t('exch', 'Exchange battery')}</button></div>
+  <div class="btns">${mine ? `<button class="btn lime" data-act="navclose" data-v="column">${ic('plug-zap')}${t('open_col', 'Open the column screen')}</button>` : busy ? `<button class="btn ghost" disabled>${ic('user')}${t('in_use', 'In use by someone else')}</button>` : `<button class="btn lime" data-act="col-scan" data-id="${s.id}" ${s.status === 'unavailable' ? 'disabled' : ''}>${ic('scan-line')}${t('scan_conn', 'Scan QR to connect')}</button>`}</div>
   <a class="btn ghost wide" style="margin-top:10px" href="${dir}" target="_blank" rel="noopener">${ic('navigation')}${t('dirs', 'Directions (OpenStreetMap)')}</a>`);
 }
 function locate() {
@@ -631,79 +660,120 @@ function locate() {
 }
 
 /* =========================================================
-   Deposit workflow
+   Column session: scan the column's QR → connect → insert the battery →
+   the column extracts and measures the energy → points arrive → disconnect
    ========================================================= */
-let D = null;
-const ERR = c => ({ station_missing: t('e_st', 'Choose a collection station.'), station_down: t('e_stdown', 'This station is unavailable.'), station_full: t('e_stfull', 'This station has no free slots.'), battery_unknown: t('e_bunk', 'No registered battery has this ID.'), battery_owner: t('e_bown', 'This battery isn’t registered to your account.'), battery_maint: t('e_bmaint', 'This battery needs maintenance before it can be deposited.'), battery_charging: t('e_bchg', 'End your ride before depositing.'), battery_already: t('e_bdup', 'This energy has already been deposited. Charge the battery on a new ride first.'), battery_low: t('e_blow', 'At least {m} Wh is needed for a deposit.', { m: S().minDepositWh }), tx_reused: t('e_tx', 'This transaction ID has already been used.'), meter_invalid: t('e_meter', 'The meter reading must be above 0 and no more than the energy stored.') }[c] || c);
-function depStart(stationId, exchange) {
-  const u = me(), b = activeBatt(u);
-  D = { step: stationId ? 2 : 1, stationId: stationId || null, exchange: !!exchange, bid: '', meter: 'sim', meterWh: '', preview: null, receipt: null, busy: false, rankBefore: rankOf(u).pos, commBefore: community().wh, hint: b ? b.id : '' };
-  sheet('', { sticky: true }); depRender();
+const ERR = c => ({ station_missing: t('e_st', 'Choose a collection station.'), station_down: t('e_stdown', 'This station is unavailable.'), station_full: t('e_stfull', 'This station has no free slots.'), station_busy: t('e_busy', 'Someone else is connected to this column. Wait until they disconnect.'), not_connected: t('e_nc', 'Connect to this column first by scanning its QR code.'), battery_unknown: t('e_bunk', 'No registered battery has this ID.'), battery_owner: t('e_bown', 'This battery isn’t registered to your account.'), battery_stolen: t('e_stolen', 'This battery is reported stolen. The column has locked it and alerted the operator.'), battery_maint: t('e_bmaint', 'This battery needs maintenance before it can be deposited.'), battery_charging: t('e_bchg', 'End your ride before depositing.'), battery_already: t('e_bdup', 'This energy has already been deposited. Charge the battery on a new ride first.'), battery_low: t('e_blow', 'At least {m} Wh is needed for a deposit.', { m: S().minDepositWh }), tx_reused: t('e_tx', 'This transaction ID has already been used.'), meter_invalid: t('e_meter', 'The meter reading must be above 0 and no more than the energy stored.') }[c] || c);
+const mySession = u => u && DB.stations.find(s => E.sessionLive(s, now()) && s.session.uid === u.id) || null;
+let COL = { phase: 'idle' };
+const randGps = () => [44.832 + Math.random() * 0.016, 11.608 + Math.random() * 0.026];
+function connectTo(stationId) {
+  const u = me(), errs = E.connect(DB, stationId, u.id, now());
+  DB.stations.forEach(syncStation);
+  if (errs.length) { save(); return sheet(`<h2>${t('conn_fail', 'Can’t connect')}</h2><ul class="errs">${errs.map(c => `<li>${ic('circle-alert')}<span>${ERR(c)}</span></li>`).join('')}</ul><div class="btns"><button class="btn" data-act="close">${t('ok', 'OK')}</button></div>`); }
+  COL = { phase: 'idle' }; save(); closeSheet(); V.view = 'column'; render(); scrollTo({ top: 0 });
+  toast(t('conn_ok', 'Connected to {s}.', { s: DB.stations.find(x => x.id === stationId).name }));
 }
-function depRender() {
-  if (!D) return; const u = me(), s = DB.stations.find(x => x.id === D.stationId);
-  const labels = [t('d1', 'Station'), t('d2', 'Battery'), t('d3', 'Check'), t('d4', 'Measure'), t('d5', 'Confirm'), t('d6', 'Receipt')];
-  const head = `<div class="row sp"><h2>${D.exchange ? t('exch', 'Exchange battery') : t('dep', 'Deposit battery')}</h2><button class="iconbtn" data-act="dep-close" aria-label="${t('close', 'Close')}">${ic('x')}</button></div><div class="steps">${labels.map((l, i) => `<i class="${i < D.step ? 'on' : ''}" title="${l}"></i>`).join('')}</div><div class="sub" style="font-weight:700;margin-bottom:6px">${t('step_n', 'Step {n} of 6', { n: D.step })} · ${labels[D.step - 1]}</div>`;
-  let body = '';
-  if (D.step === 1) body = `<p class="sub">${t('d1_p', 'Select the collection station where you are.')}</p>${nearStations().map(x => `<button class="item" data-act="dep-st" data-id="${x.id}" ${x.status === 'unavailable' ? 'disabled style="opacity:.5"' : ''}><span class="sdot s-${x.status}"></span><span class="mid"><span class="tt">${esc(x.name)}</span><span class="ds">${stLabel(x.status)} · ${t('slots_n', '{n} free slots', { n: x.slotsFree })}</span></span>${ic('chevron-right')}</button>`).join('')}`;
-  if (D.step === 2) body = `<div class="kv"><span>${t('d1', 'Station')}</span><b>${esc(s.name)}</b></div><label class="f" for="dbid">${t('d2_l', 'Battery identification code')}</label><input class="in mono" id="dbid" value="${esc(D.bid)}" placeholder="ECOFE-BAT-XXXXXX" autocomplete="off" style="text-transform:uppercase">
-  <div class="btns"><button class="btn ghost" data-act="scan">${ic('scan-line')}${t('scan', 'Scan QR label')}</button>${D.hint ? `<button class="btn ghost" data-act="dep-hint">${ic('battery')}${t('mine', 'Use my battery')}</button>` : ''}</div>
-  <button class="btn wide" style="margin-top:12px" data-act="dep-id">${t('identify', 'Identify battery')}${ic('arrow-right')}</button>`;
-  if (D.step === 3) {
-    const b = DB.batteries[D.bid], errs = E.checkDeposit(DB, { uid: u.id, batteryId: D.bid, stationId: D.stationId }, S());
-    body = b ? `<div class="row" style="gap:14px">${battery(b, 90)}<div><div class="mono">${esc(b.id)}</div><div class="sub">${t('owner', 'Registered to')} ${esc(userName(b.owner))}</div><div class="whbig" style="font-size:28px">${nf(b.stored, 2)}<small> Wh</small></div><div class="sub">${t('reported', 'reported by the battery (simulated BMS)')}</div></div></div>` : '';
-    body += errs.length ? `<ul class="errs">${errs.map(c => `<li>${ic('circle-alert')}<span>${ERR(c)}</span></li>`).join('')}</ul><div class="btns"><button class="btn ghost" data-act="dep-back">${t('back', 'Back')}</button></div>`
-      : `<ul class="errs ok"><li>${ic('shield-check')}<span>${t('id_ok', 'Battery identified. Ownership, charge and duplicate checks passed.')}</span></li></ul><div class="btns"><button class="btn ghost" data-act="dep-back">${t('back', 'Back')}</button><button class="btn" data-act="dep-next">${t('next', 'Continue')}${ic('arrow-right')}</button></div>`;
-  }
-  if (D.step === 4) {
-    const b = DB.batteries[D.bid];
-    body = `<p class="sub">${t('d4_p', 'The station discharges the battery into its storage and measures what actually arrives.')}</p>
-    <div class="seg" style="margin-top:10px"><button class="${D.meter === 'sim' ? 'on' : ''}" data-act="dep-meter" data-v="sim">${t('m_sim', 'Simulated station meter')}</button><button class="${D.meter === 'op' ? 'on' : ''}" data-act="dep-meter" data-v="op">${t('m_op', 'Enter a meter reading')}</button></div>
-    ${D.meter === 'op' ? `<label class="f" for="dmw">${t('m_op_l', 'Measured energy delivered (Wh)')}</label><input class="in" id="dmw" type="number" step="0.01" min="0" max="${b.stored}" value="${esc(D.meterWh)}" placeholder="${nf(b.stored * 0.9, 2)}"><p class="sub" style="margin:8px 0 0">${t('m_op_p', 'For a real prototype measurement, such as your group’s own dynamo test.')}</p>` : simNote(t('m_sim_p', 'Simulated: station efficiency {e}% with ±0.5% meter noise.', { e: Math.round(s.eff * 100) }))}
-    <div class="btns"><button class="btn ghost" data-act="dep-back">${t('back', 'Back')}</button><button class="btn" data-act="dep-measure">${ic('gauge')}${t('measure', 'Measure transfer')}</button></div>`;
-  }
-  if (D.step === 5) {
-    const p = D.preview, pts = E.pointsForWh(p.delivered, S().whRate);
-    body = `<div class="receipt"><div class="kv"><span>${t('before', 'Stored before deposit')}</span><b>${nf(p.before, 2)} Wh</b></div><div class="kv"><span>${t('delivered', 'Successfully delivered')}</span><b>${nf(p.delivered, 2)} Wh</b></div><div class="kv"><span>${t('lost', 'Lost during transfer')}</span><b>${nf(p.lost, 2)} Wh (${nf(p.lost / p.before * 100, 1)}%)</b></div><div class="kv"><span>${t('pts_calc', 'EcoPoints')}</span><b>${nf(p.delivered, 2)} Wh × ${S().whRate} = ${nf(pts)}</b></div><div class="kv"><span>${t('meter', 'Measurement')}</span><b>${D.meter === 'sim' ? t('m_sim', 'Simulated station meter') : t('m_opl', 'Operator reading')}</b></div></div>
-    <p class="sub" style="margin:14px 0 0">${t('confirm_p', 'Points are awarded once, for delivered energy only. Transaction {id} will be locked to this deposit.', { id: `<span class="mono">${D.tx}</span>` })}</p>
-    <div class="btns"><button class="btn ghost" data-act="dep-back">${t('back', 'Back')}</button><button class="btn lime" data-act="dep-confirm" ${D.busy ? 'disabled' : ''}>${ic('check')}${t('confirm_dep', 'Confirm deposit')}</button></div>`;
-  }
-  if (D.step === 6) {
-    const r = D.receipt, rk = rankOf(u).pos, inv = stationInv(s).length;
-    body = `<div class="burst"><b>+${nf(r.pts)}</b></div><p style="text-align:center;margin:0;font-weight:800">${t('earned', 'EcoPoints earned')}</p>
-    <div class="receipt"><div class="row sp"><b>${t('receipt', 'Digital receipt')}</b>${r.meter === 'simulated' ? simTag() : `<span class="tag">${t('m_opl', 'Operator reading')}</span>`}</div>
-    <div class="kv"><span>${t('tx', 'Transaction ID')}</span><b class="mono">${r.id}</b></div><div class="kv"><span>${t('bid', 'Battery ID')}</span><b class="mono">${r.batteryId}</b></div><div class="kv"><span>${t('d1', 'Station')}</span><b>${esc(s.name)}</b></div><div class="kv"><span>${t('when', 'Date and time')}</span><b>${fDT(r.t)}</b></div>
-    <div class="kv"><span>${t('before', 'Stored before deposit')}</span><b>${nf(r.before, 2)} Wh</b></div><div class="kv"><span>${t('delivered', 'Successfully delivered')}</span><b>${nf(r.delivered, 2)} Wh</b></div><div class="kv"><span>${t('lost', 'Lost during transfer')}</span><b>${nf(r.lost, 2)} Wh</b></div><div class="kv"><span>${t('earned', 'EcoPoints earned')}</span><b>${nf(r.pts)}</b></div></div>
-    <ul class="errs ok"><li>${ic('trophy')}<span>${rk < D.rankBefore ? t('rank_up', 'You moved from #{a} to #{b} on the monthly leaderboard.', { a: D.rankBefore, b: rk }) : t('rank_same', 'You are #{b} on the monthly leaderboard.', { b: rk })}</span></li><li>${ic('lamp')}<span>${t('comm_up', 'Powering Ferrara now holds {w}.', { w: fWh(community().wh) })}</span></li></ul>
-    ${r.exchange ? `<ul class="errs ok"><li>${ic('repeat')}<span>${t('exch_done', 'Replacement battery {id} is now connected to your bike.', { id: `<span class="mono">${esc(me().batteryId)}</span>` })}</span></li></ul>` : inv ? `<div class="card" style="box-shadow:none;background:var(--card2)"><b>${t('offer_rep', 'Take a replacement battery?')}</b><p class="sub" style="margin:4px 0 0">${t('offer_rep_p', '{n} health-checked empty batteries are available here. Swap now and keep riding while yours is serviced.', { n: inv })}</p><div class="btns"><button class="btn sm" data-act="dep-exchange">${ic('repeat')}${t('take', 'Take replacement')}</button><button class="btn sm ghost" data-act="dep-keep">${t('keep', 'Keep my battery')}</button></div></div>` : ''}
-    <div class="btns"><button class="btn" data-act="dep-close">${t('done', 'Done')}</button></div>`;
-  }
-  sheetBody(head + body);
+function scanColumn(simId) {
+  openScan(raw => { const m = /^ECOFE-ST:([A-Z0-9-]+)$/i.exec(String(raw).trim()); if (!m) return toast(t('not_col', 'That QR code isn’t an ECOFe column.')); connectTo(m[1].toUpperCase()); }, simId || (nearStations().find(s => s.status !== 'unavailable' && !E.sessionLive(s, now())) || {}).id);
 }
-function depMeasure() {
-  const b = DB.batteries[D.bid], s = DB.stations.find(x => x.id === D.stationId);
-  if (D.meter === 'op') { const v = +($('#dmw')?.value || 0); D.meterWh = v; if (!(v > 0 && v <= b.stored + 1e-9)) return toast(ERR('meter_invalid')); D.preview = { before: E.r2(b.stored), delivered: E.r2(v), lost: E.r2(b.stored - v) }; }
-  else D.preview = E.transfer(b.stored, s.eff, (Math.random() - 0.5) * 0.01);
-  D.tx = E.txId(now()); while (DB.deposits.some(d => d.id === D.tx)) D.tx = E.txId(now());
-  D.step = 5; depRender();
+function colInsert(bid) {
+  const u = me(), s = mySession(u), b = DB.batteries[bid]; if (!s || !b || COL.phase === 'measuring') return;
+  if (R.on && R.bid === bid) return toast(t('end_first', 'End your ride first.'));
+  s.session.last = now();
+  const errs = E.checkDeposit(DB, { uid: u.id, batteryId: bid, stationId: s.id }, S());
+  if (errs.includes('battery_stolen')) { b.gps = { lat: s.lat, lng: s.lng, t: now() }; b.seen = { stationId: s.id, t: now() }; }
+  if (errs.length) { COL = { phase: 'refused', bid, errs }; save(); return render(); }
+  COL = { phase: 'measuring', bid, tr: E.transfer(b.stored, s.eff, (Math.random() - 0.5) * 0.01), rankBefore: rankOf(u).pos, t0: performance.now() };
+  render(); requestAnimationFrame(colAnim);
 }
-function depConfirm() {
-  if (D.busy) return; D.busy = true; const u = me();
+const COL_MS = 3400;
+function colAnim() {
+  if (COL.phase !== 'measuring') return;
+  const p = Math.min(1, (performance.now() - COL.t0) / COL_MS), e = 1 - Math.pow(1 - p, 2), b = DB.batteries[COL.bid];
+  const m = $('#colMeter'), bar = $('#colBar'), bt = $('#colBatt');
+  if (m) m.textContent = nf(COL.tr.delivered * e, 2);
+  if (bar) bar.style.width = (e * 100) + '%';
+  if (bt) bt.style.setProperty('--p', Math.max(0, (1 - e) * b.stored / effCap(b)));
+  if (p < 1) requestAnimationFrame(colAnim); else colFinish();
+}
+function colFinish() {
+  if (COL.phase !== 'measuring') return;
+  const u = me(), s = mySession(u); if (!s) { COL = { phase: 'idle' }; return render(); }
   try {
-    const r = E.deposit(DB, { uid: u.id, batteryId: D.bid, stationId: D.stationId, txId: D.tx, meterWh: D.preview.delivered, meterSource: D.meter === 'sim' ? 'simulated' : 'operator' }, S(), now());
-    D.receipt = r; DB.community = { ...community(), updated: now() }; save();
-    if (D.exchange) doExchange();
-    D.step = 6; D.busy = false; render(); depRender();
-  } catch (e) { D.busy = false; sheetBody(`<h2>${t('dep_fail', 'Deposit refused')}</h2><ul class="errs">${(e.codes || [e.message]).map(c => `<li>${ic('circle-alert')}<span>${ERR(c)}</span></li>`).join('')}</ul><div class="btns"><button class="btn" data-act="dep-close">${t('close', 'Close')}</button></div>`); }
+    const r = E.deposit(DB, { uid: u.id, batteryId: COL.bid, stationId: s.id, meterWh: COL.tr.delivered, meterSource: 'simulated' }, S(), now());
+    const b = DB.batteries[COL.bid]; b.gps = { lat: s.lat, lng: s.lng, t: now() };
+    COL = { phase: 'done', bid: COL.bid, receipt: r, rankBefore: COL.rankBefore }; DB.community = { ...community(), updated: now() };
+  } catch (e) { COL = { phase: 'refused', bid: COL.bid, errs: e.codes || [e.message] }; }
+  save(); render();
 }
-function doExchange() {
-  const u = me(), s = DB.stations.find(x => x.id === D.stationId), old = DB.batteries[D.receipt.batteryId], nb = stationInv(s)[0]; if (!nb) return;
+function colTakeBack() { const b = DB.batteries[COL.bid]; if (b && b.deposited) { b.deposited = false; b.connected = true; me().batteryId = b.id; } COL = { phase: 'idle' }; save(); }
+function colSwap() {
+  const u = me(), s = mySession(u), old = DB.batteries[COL.bid], nb = s && stationInv(s)[0]; if (!nb || !old) return;
   old.owner = 'station:' + s.id; old.deposited = false; old.connected = false;
-  nb.owner = u.id; nb.connected = true; nb.deposited = false; nb.stored = 0; nb.history = nb.history || []; nb.history.push({ t: now(), kind: 'register', ref: s.id });
-  u.batteryId = nb.id; D.receipt.exchange = true; const dd = DB.deposits.find(x => x.id === D.receipt.id); if (dd) dd.exchange = true; save();
+  myBatts(u).forEach(b => b.connected = false);
+  nb.owner = u.id; nb.connected = true; nb.deposited = false; nb.stored = 0; nb.history = nb.history || []; nb.history.push({ t: now(), kind: 'register', ref: s.id }); nb.gps = { lat: s.lat, lng: s.lng, t: now() };
+  u.batteryId = nb.id; const dd = DB.deposits.find(x => x.id === COL.receipt.id); if (dd) dd.exchange = true;
+  COL = { phase: 'idle', swapped: nb.id }; save();
+}
+function colDisconnect() {
+  const u = me(), s = mySession(u); if (!s || COL.phase === 'measuring') return;
+  if (COL.phase === 'done') colTakeBack();
+  const done = E.disconnect(DB, s.id, u.id); DB.stations.forEach(syncStation); COL = { phase: 'idle' }; save();
+  const D_ = DB.deposits.filter(d => done && (done.deposits || []).includes(d.id));
+  V.view = 'stations'; render(); scrollTo({ top: 0 });
+  sheet(`<div class="burst">${ic('unplug')}</div><h2 style="text-align:center">${t('disc_t', 'Disconnected')}</h2><p class="sub" style="text-align:center">${t('disc_p', '{s} is free for the next person.', { s: esc(s.name) })}</p>
+  <div class="receipt"><div class="kv"><span>${t('sess_b', 'Batteries deposited')}</span><b>${D_.length}</b></div><div class="kv"><span>${t('delivered', 'Successfully delivered')}</span><b>${nf(sum(D_, 'delivered'), 2)} Wh</b></div><div class="kv"><span>${t('earned', 'EcoPoints earned')}</span><b>${nf(sum(D_, 'pts'))}</b></div></div>
+  <div class="btns"><button class="btn" data-act="close">${t('ok', 'OK')}</button></div>`);
+}
+function columnArt(phase, b) {
+  const p = b ? E.clamp(bStored(b) / effCap(b), 0, 1) : 0, inS = phase === 'measuring' || phase === 'done';
+  return `<svg viewBox="0 0 300 190" role="img" aria-label="${t('col_art', 'Collection column with a battery slot and an energy meter')}" style="display:block;width:100%;height:auto">
+  <defs><linearGradient id="cg" x1="0" x2="1"><stop offset="0" stop-color="#2f6a4b"/><stop offset="1" stop-color="#1f4d36"/></linearGradient></defs>
+  <rect x="96" y="8" width="108" height="176" rx="18" fill="url(#cg)"/><rect x="108" y="22" width="84" height="44" rx="8" fill="#0f1a14"/>
+  <text x="150" y="40" text-anchor="middle" font-size="9" fill="#a9b5ad" font-family="JetBrains Mono,monospace">${t('meter', 'Measurement')}</text>
+  <text x="150" y="58" text-anchor="middle" font-size="15" font-weight="700" fill="#b8e62e" font-family="JetBrains Mono,monospace"><tspan id="colMeter">${phase === 'done' ? nf(COL.receipt.delivered, 2) : '0.00'}</tspan> Wh</text>
+  <rect x="116" y="78" width="68" height="8" rx="4" fill="rgba(255,255,255,.12)"/><rect x="132" y="92" width="36" height="36" rx="4" fill="#fff"/>${'<path d="M136 96h8v8h-8zM156 96h8v8h-8zM136 116h8v8h-8zM148 108h4v4h-4zM156 116h4v4h-4z" fill="#1e2320"/>'}
+  <rect x="120" y="138" width="60" height="38" rx="6" fill="#0f1a14"/>
+  ${inS ? `<g class="slidein"><rect x="127" y="132" width="46" height="40" rx="5" fill="#33403a"/><rect x="131" y="136" width="38" height="32" rx="3" fill="#121614"/><rect id="colBattR" x="131" y="${136 + 32 * (1 - (phase === 'done' ? 0 : p))}" width="38" height="${32 * (phase === 'done' ? 0 : p)}" fill="#b8e62e"/></g>` : `<text x="150" y="161" text-anchor="middle" font-size="9" fill="#a9b5ad">${t('slot', 'battery slot')}</text>`}
+  <path d="M90 100h-30" stroke="#b8e62e" stroke-width="3" stroke-dasharray="4 5" opacity="${phase === 'measuring' ? 1 : .25}"><animate attributeName="stroke-dashoffset" from="18" to="0" dur=".6s" repeatCount="indefinite"/></path>
+  <g transform="translate(16 76)"><rect width="40" height="48" rx="7" fill="var(--card2)" stroke="var(--line)"/><rect x="7" y="8" width="26" height="7" rx="2" fill="var(--sage)"/><rect x="7" y="20" width="26" height="7" rx="2" fill="var(--sage)"/><rect x="7" y="32" width="26" height="7" rx="2" fill="#b8e62e"/></g>
+  <path d="M210 100h30" stroke="#b8e62e" stroke-width="3" stroke-dasharray="4 5" opacity="${phase === 'done' ? 1 : .25}"/>
+  <g transform="translate(246 78)"><rect width="36" height="44" rx="8" fill="var(--card2)" stroke="var(--line)"/><path d="M18 12v20M10 24l8 8 8-8" stroke="var(--forest2)" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="35" y="140" text-anchor="middle" font-size="10" fill="var(--muted)">${t('grid', 'city storage')}</text><text x="264" y="140" text-anchor="middle" font-size="10" fill="var(--muted)">${t('app_pts', 'points → app')}</text></svg>`;
+}
+function vColumn(u) {
+  const s = mySession(u);
+  if (!s) return `<h1 class="pt">${t('col', 'Column')}</h1><div class="card empty">${ic('unplug')}<div>${t('not_conn', 'You’re not connected to a column. Scan the QR code on a column to connect.')}</div><button class="btn wide" style="margin-top:14px" data-act="col-scan">${ic('scan-line')}${t('scan_col', 'Scan a column’s QR code')}</button></div>`;
+  const sess = s.session, depsS = DB.deposits.filter(d => (sess.deposits || []).includes(d.id)), b = COL.bid ? DB.batteries[COL.bid] : null, inv = stationInv(s).length;
+  const stepsL = [[t('cs1', 'Connected by QR code'), true], [t('cs2', 'Insert your battery'), COL.phase !== 'idle'], [t('cs3', 'The column extracts and measures the energy'), COL.phase === 'done'], [t('cs4', 'Points loaded into the app'), COL.phase === 'done'], [t('cs5', 'Disconnect so the next person can connect'), false]];
+  let body = '';
+  if (COL.phase === 'idle' || COL.phase === 'refused') {
+    const L = myBatts(u);
+    body = `${COL.phase === 'refused' ? `<div class="card"><h3>${ic('circle-alert')}${t('refused', 'The column refused this battery')}</h3><ul class="errs">${COL.errs.map(c => `<li>${ic('circle-alert')}<span>${ERR(c)}</span></li>`).join('')}</ul><p class="sub" style="margin:10px 0 0">${t('no_pts', 'No points were given.')}</p></div>` : ''}
+    ${COL.swapped ? `<ul class="errs ok"><li>${ic('repeat')}<span>${t('exch_done', 'Replacement battery {id} is now connected to your bike.', { id: `<span class="mono">${esc(COL.swapped)}</span>` })}</span></li></ul>` : ''}
+    <div class="card"><h3>${ic('battery')}${t('ins_t', 'Insert a battery into the column')}</h3><p class="sub" style="margin:6px 0 0">${t('ins_p', 'The column reads the battery’s ID, takes it, extracts the stored energy and measures exactly how much arrives.')}</p>
+    <div class="list">${L.length ? L.map(x => `<div class="item" style="cursor:default">${battery(x, 54)}<span class="mid"><span class="tt mono">${esc(x.id)}</span><span class="ds">${stateLabel(bState(x))} · ${nf(bStored(x), 1)} Wh</span></span><button class="btn sm ${['ready', 'full'].includes(bState(x)) ? 'lime' : 'ghost'}" data-act="col-insert" data-id="${x.id}">${t('insert', 'Insert')}</button></div>`).join('') : `<div class="empty">${t('no_batts', 'No batteries yet.')}</div>`}</div></div>`;
+  } else if (COL.phase === 'measuring') {
+    body = `<div class="card"><h3>${ic('gauge')}${t('measuring', 'Extracting and measuring…')}</h3><div class="row" style="gap:14px;margin-top:10px"><div class="batt partial" id="colBatt" style="--p:${b.stored / effCap(b)};--h:90px"><div class="cap"></div><div class="body"><div class="fill"></div><div class="seg4"></div></div></div><div style="flex:1"><div class="sub">${t('before', 'Stored before deposit')}: ${nf(COL.tr.before, 2)} Wh</div><div class="bar" style="height:12px;margin-top:10px"><i id="colBar" style="width:0;transition:none"></i></div><p class="sub" style="margin:8px 0 0">${t('meas_p', 'The column’s meter counts the energy that actually arrives.')}</p></div></div>${simNote(t('m_sim_p', 'Simulated: station efficiency {e}% with ±0.5% meter noise.', { e: Math.round(s.eff * 100) }))}</div>`;
+  } else {
+    const r = COL.receipt, rk = rankOf(u).pos;
+    body = `<div class="card"><div class="burst"><b>+${nf(r.pts)}</b></div><p style="text-align:center;margin:0;font-weight:800">${t('pts_loaded', 'EcoPoints loaded into the app')}</p>
+    <div class="receipt"><div class="row sp"><b>${t('receipt', 'Digital receipt')}</b>${simTag()}</div><div class="kv"><span>${t('tx', 'Transaction ID')}</span><b class="mono">${r.id}</b></div><div class="kv"><span>${t('bid', 'Battery ID')}</span><b class="mono">${r.batteryId}</b></div><div class="kv"><span>${t('d1', 'Station')}</span><b>${esc(s.name)}</b></div><div class="kv"><span>${t('when', 'Date and time')}</span><b>${fDT(r.t)}</b></div><div class="kv"><span>${t('before', 'Stored before deposit')}</span><b>${nf(r.before, 2)} Wh</b></div><div class="kv"><span>${t('delivered', 'Successfully delivered')}</span><b>${nf(r.delivered, 2)} Wh</b></div><div class="kv"><span>${t('lost', 'Lost during transfer')}</span><b>${nf(r.lost, 2)} Wh</b></div><div class="kv"><span>${t('earned', 'EcoPoints earned')}</span><b>${nf(r.pts)}</b></div></div>
+    <ul class="errs ok"><li>${ic('trophy')}<span>${rk < COL.rankBefore ? t('rank_up', 'You moved from #{a} to #{b} on the monthly leaderboard.', { a: COL.rankBefore, b: rk }) : t('rank_same', 'You are #{b} on the monthly leaderboard.', { b: rk })}</span></li></ul>
+    <div class="btns"><button class="btn ghost" data-act="col-take">${ic('battery')}${t('take_back', 'Take back my battery (empty)')}</button>${inv ? `<button class="btn" data-act="col-swap">${ic('repeat')}${t('take', 'Take replacement')}</button>` : ''}</div></div>`;
+  }
+  return `<div class="row sp" style="margin-top:6px"><h1 class="pt">${esc(s.name)}</h1><span class="pill sm live"><span class="dot"></span>${t('connected', 'Connected')}</span></div>
+  <p class="lead">${t('conn_since', 'Connected since {t} · {n} replacement batteries here', { t: fT(sess.since), n: inv })}</p>
+  <div class="card" style="padding:10px">${columnArt(COL.phase, b)}</div>
+  <div class="card" style="padding-block:6px">${stepsL.map(([l, ok], i) => `<div class="item" style="cursor:default;padding:9px 0"><span class="bico" style="width:30px;height:30px;border-radius:50%;background:${ok ? 'var(--lime)' : 'var(--card2)'};color:${ok ? 'var(--char)' : 'var(--muted)'}">${ok ? ic('check') : `<b style="font-size:13px">${i + 1}</b>`}</span><span class="mid"><span class="tt" style="font-size:14px">${l}</span></span></div>`).join('')}</div>
+  ${body}
+  ${depsS.length > 1 ? `<p class="sub" style="margin:12px 2px 0">${t('sess_sum', 'This session: {n} batteries · {w} Wh · {p} points', { n: depsS.length, w: nf(sum(depsS, 'delivered'), 1), p: nf(sum(depsS, 'pts')) })}</p>` : ''}
+  <button class="btn bad wide" style="margin-top:16px" data-act="col-disc" ${COL.phase === 'measuring' ? 'disabled' : ''}>${ic('unplug')}${t('disconnect_col', 'Disconnect from column')}</button>
+  <p class="sub" style="margin:10px 2px 0;font-size:13px">${t('auto_disc', 'If you forget, you’re disconnected automatically after 15 minutes without activity.')}</p>`;
 }
 
-/* ---------- QR scanning (camera, photo or typing) ---------- */
+/* ---------- QR scanning (camera, photo, or a simulated scan for the demo) ---------- */
 const SCAN = { stream: null, timer: null };
 function loadScript(src) { return new Promise((ok, no) => { if (document.querySelector(`script[src="${src}"]`)) return ok(); const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = no; document.head.append(s); }); }
 async function decodeImage(src) {
@@ -713,18 +783,18 @@ async function decodeImage(src) {
   c.width = w; c.height = h; const x = c.getContext('2d'); x.drawImage(src, 0, 0, w, h);
   const r = window.jsQR && jsQR(x.getImageData(0, 0, w, h).data, w, h); return r ? r.data : null;
 }
-function openScan(cb) {
-  SCAN.cb = cb;
-  const back = D ? () => { closeSheet(); sheet('', { sticky: true }); depRender(); } : closeSheet; SCAN.back = back;
-  sheet(`<div class="row sp"><h2>${t('scan', 'Scan QR label')}</h2><button class="iconbtn" data-act="scan-close">${ic('x')}</button></div><video id="scanv" playsinline muted style="width:100%;border-radius:16px;background:#000;margin-top:12px;display:none"></video><p class="sub" id="scanmsg">${t('scan_p', 'Point the camera at the battery label, or upload a photo of it.')}</p>
-  <label class="btn ghost wide" style="margin-top:10px">${ic('image')}${t('photo', 'Upload or take a photo')}<input type="file" accept="image/*" capture="environment" data-in="scanfile" hidden></label>`, { sticky: true });
+function openScan(cb, simId) {
+  SCAN.cb = cb; const sim = simId && DB.stations.find(s => s.id === simId);
+  sheet(`<div class="row sp"><h2>${t('scan', 'Scan QR code')}</h2><button class="iconbtn" data-act="scan-close" aria-label="${t('close', 'Close')}">${ic('x')}</button></div><video id="scanv" playsinline muted style="width:100%;border-radius:16px;background:#000;margin-top:12px;display:none"></video><p class="sub" id="scanmsg">${t('scan_p', 'Point the camera at the QR code, or upload a photo of it.')}</p>
+  <label class="btn ghost wide" style="margin-top:10px">${ic('image')}${t('photo', 'Upload or take a photo')}<input type="file" accept="image/*" capture="environment" data-in="scanfile" hidden></label>
+  ${sim ? `<button class="btn lime wide" style="margin-top:10px" data-act="scan-sim" data-v="ECOFE-ST:${sim.id}">${ic('flask-conical')}${t('scan_sim', 'Simulate scanning {s} (demo)', { s: esc(sim.name) })}</button>` : ''}`, { sticky: true });
   if (navigator.mediaDevices?.getUserMedia) navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } }).then(st => {
     SCAN.stream = st; const v = $('#scanv'); if (!v) return stopScan(); v.srcObject = st; v.style.display = 'block'; v.play();
     SCAN.timer = setInterval(async () => { const r = await decodeImage(v).catch(() => null); if (r) scanned(r); }, 500);
-  }).catch(() => { const m = $('#scanmsg'); if (m) m.textContent = t('cam_off', 'The camera isn’t available here (Claude’s preview blocks it). Upload a photo or type the ID instead.'); });
+  }).catch(() => { const m = $('#scanmsg'); if (m) m.textContent = t('cam_off2', 'The camera isn’t available here (Claude’s preview blocks it). Upload a photo, or use the simulated scan.'); });
 }
 function stopScan() { clearInterval(SCAN.timer); SCAN.stream?.getTracks().forEach(x => x.stop()); SCAN.stream = null; }
-function scanned(raw) { stopScan(); const id = String(raw).replace(/^ECOFE-BAT:/, '').trim(); const cb = SCAN.cb; SCAN.back(); cb && cb(id, raw); }
+function scanned(raw) { stopScan(); const cb = SCAN.cb; closeSheet(); cb && cb(String(raw)); }
 
 /* =========================================================
    Rewards
@@ -791,8 +861,8 @@ function vBoard(u) {
   ${mine ? `<div class="card" style="background:var(--limel);box-shadow:none;display:flex;gap:12px;align-items:center"><b style="font-size:30px;letter-spacing:-.03em">#${rows.indexOf(mine) + 1}</b><div><b>${V.bTab === 'user' ? t('your_pos', 'Your position') : esc(mine.name)}</b><div class="sub">${fWh(mine.wh)} · ${t('dep_n', '{n} deposits', { n: mine.deposits })}</div></div></div>` : ''}
   <div class="card" style="padding-block:4px">${rows.length ? rows.slice(0, 25).map(row).join('') : `<div class="empty">${t('no_rank', 'No deposits yet this month. The first battery takes the lead.')}</div>`}</div>
   <p class="sub" style="margin:10px 2px 0">${t('b_sample', 'Other citizens and schools are sample data for the demonstration.')}</p>
-  <div class="sec"><h2>${t('ch_t', 'Weekly challenges')}</h2><span class="tag amber">${t('promo', 'Promotional bonus')}</span></div>
-  <div class="card" style="padding-block:6px">${ch.map(c => { const done = c.v >= c.goal, cl = (u.claims[wkKey] || []).includes(c.id); return `<div class="item" style="cursor:default"><span class="bico" style="background:${cl ? 'var(--lime)' : 'var(--forest2)'};color:${cl ? 'var(--char)' : '#fff'}">${ic(cl ? 'check' : c.ic)}</span><span class="mid"><span class="tt">${c.n}</span><span class="ds">${c.f(Math.min(c.v, c.goal))} / ${c.f(c.goal)} · +${S().challengeBonus} ${t('promo_pts', 'promotional points')}</span><div class="bar" style="margin-top:6px"><i style="width:${Math.min(100, c.v / c.goal * 100)}%"></i></div></span>${cl ? `<span class="tag lime">${t('claimed', 'Claimed')}</span>` : `<button class="btn sm ${done ? 'lime' : 'ghost'}" data-act="claim" data-id="${c.id}" ${done ? '' : 'disabled'}>${t('claim', 'Claim')}</button>`}</div>`; }).join('')}</div>
+  <div class="sec"><h2>${t('goals_t', 'Weekly goals')}</h2><span class="tag mute">${t('no_bonus', 'No bonus points')}</span></div>
+  <div class="card" style="padding-block:6px">${ch.map(c => { const done = c.v >= c.goal; return `<div class="item" style="cursor:default"><span class="bico" style="background:${done ? 'var(--lime)' : 'var(--forest2)'};color:${done ? 'var(--char)' : '#fff'}">${ic(done ? 'check' : c.ic)}</span><span class="mid"><span class="tt">${c.n}</span><span class="ds">${c.f(Math.min(c.v, c.goal))} / ${c.f(c.goal)}</span><div class="bar" style="margin-top:6px"><i style="width:${Math.min(100, c.v / c.goal * 100)}%"></i></div></span>${done ? `<span class="tag lime">${ic('check')}${t('reached', 'Reached')}</span>` : ''}</div>`; }).join('')}<p class="sub" style="margin:8px 0">${t('goals_p', 'Goals are just for motivation. EcoPoints come only from energy measured at a column.')}</p></div>
   <div class="sec"><h2>${t('badges', 'Achievement badges')}</h2></div><div class="badges">${badges.map(([k, i, l, g]) => `<div class="badge ${g ? 'got' : ''}"><div class="md">${ic(i)}</div>${l}</div>`).join('')}</div>
   <div class="card"><h3>${ic('award')}${t('levels', 'Monthly levels')}</h3>${LV().map(l => `<div class="kv"><span><span class="lvl" style="background:${l.c}">${lvName(l.k)}</span></span><b>${nf(l.min)} Wh</b></div>`).join('')}</div>`;
 }
@@ -886,13 +956,13 @@ function sBio() {
 function sCS() {
   const f = R.frame || sampleFrame(me()), errs = E.validateFrame(f);
   const tables = [['users', Object.keys(DB.users).length], ['bikes', Object.keys(DB.bikes).length], ['batteries', Object.keys(DB.batteries).length], ['rides', DB.rides.length], ['deposits', DB.deposits.length], ['stations', DB.stations.length], ['ledger', DB.ledger.length], ['vouchers', DB.vouchers.length], ['rankHistory', Object.keys(DB.rankHistory).length]];
-  const flow = [['bike', t('f1', 'Generator attachment'), t('f1s', 'dynamo + rectifier')], ['cpu', 'ESP32', t('f2s', 'reads voltage and current sensors')], ['bluetooth', 'BLE / Wi-Fi', t('f3s', 'sends telemetry frames')], ['smartphone', t('f4', 'ECOFe app'), t('f4s', 'integrates power, shows the battery')], ['map-pinned', t('f5', 'Collection station'), t('f5s', 'measures delivered energy')], ['database', t('f6', 'Database'), t('f6s', 'deposits, points, rankings')], ['landmark', t('f7', 'Municipality'), t('f7s', 'monitors and allocates energy')]];
+  const flow = [['bike', t('f1', 'Generator attachment'), t('f1s', 'dynamo + rectifier')], ['cpu', 'ESP32', t('f2s', 'reads voltage and current sensors')], ['bluetooth', 'BLE / Wi-Fi', t('f3s', 'sends telemetry frames')], ['smartphone', t('f4', 'ECOFe app'), t('f4s', 'integrates power, shows the battery')], ['qr-code', t('f5', 'Collection station'), t('f5s2', 'QR code connects you · measures the energy it extracts')], ['database', t('f6', 'Database'), t('f6s', 'deposits, points, rankings')], ['landmark', t('f7', 'Municipality'), t('f7s', 'monitors and allocates energy')]];
   return `<div class="card"><h3>${ic('route')}${t('arch', 'Digital infrastructure')}</h3><div class="flow">${flow.map(([i, a, b], k) => `${k ? `<div class="arrow">${ic('chevron-down')}</div>` : ''}<div>${ic(i)}<span><b>${a}</b><span>${b}</span></span></div>`).join('')}</div></div>
   <div class="card"><div class="row sp"><h3>${ic('cpu')}${t('telemetry', 'Telemetry frame')}</h3>${simTag()}</div><pre class="json">${esc(JSON.stringify(f, null, 2))}</pre><ul class="errs ${errs.length ? '' : 'ok'}">${errs.length ? errs.map(e => `<li>${ic('circle-alert')}${esc(e)}</li>`).join('') : `<li>${ic('shield-check')}${t('frame_ok', 'Frame valid: all fields present, ranges checked, power = V × I.')}</li>`}</ul></div>
   <div class="card"><h3>${ic('sigma')}${t('algo', 'Energy tracking algorithm')}</h3><div class="formula">E += (P<sub>prev</sub> + P<sub>now</sub>) ÷ 2 × Δt ÷ 3600</div><p class="sub" style="margin:8px 0 0">${t('algo_p', 'Power changes continuously, so the app integrates it with the trapezoidal rule every step, then caps stored energy at the usable capacity.')}</p><div class="formula">${t('pts_f', 'points')} = ⌊ Wh<sub>delivered</sub> × ${S().whRate} ⌋</div></div>
-  <div class="card"><h3>${ic('shield-check')}${t('fraud', 'Fraud prevention')}</h3><ul style="margin:8px 0 0;padding-left:18px" class="sub">${['battery_owner', 'battery_already', 'tx_reused', 'battery_low', 'meter_invalid', 'station_down'].map(c => `<li style="margin:5px 0">${ERR(c)}</li>`).join('')}<li style="margin:5px 0">${t('fr_qr', 'Voucher QR codes carry a SHA-256 signature; a voucher can be marked used only once.')}</li></ul></div>
+  <div class="card"><h3>${ic('shield-check')}${t('fraud', 'Fraud prevention')}</h3><ul style="margin:8px 0 0;padding-left:18px" class="sub">${['not_connected', 'station_busy', 'battery_owner', 'battery_stolen', 'battery_already', 'tx_reused', 'battery_low'].map(c => `<li style="margin:5px 0">${ERR(c)}</li>`).join('')}<li style="margin:5px 0">${t('fr_qr', 'Voucher QR codes carry a SHA-256 signature; a voucher can be marked used only once.')}</li></ul></div>
   <div class="card"><h3>${ic('database')}${t('db', 'Database tables (live)')}</h3>${tables.map(([k, n]) => `<div class="kv"><span class="mono">${k}</span><b>${nf(n)}</b></div>`).join('')}<p class="sub" style="margin:8px 0 0">${t('db_p', 'Stored in this browser for the prototype. The storage layer is one small adapter so it can be replaced by a server database.')}</p></div>
-  ${acc([[t('k1', 'Battery telemetry and data collection'), t('ka1', 'Sensors sample voltage and current several times a second; the microcontroller averages them and sends a frame with the battery ID, temperature and charge.')], [t('k2', 'QR code authentication'), t('ka2', 'Each battery label encodes its ID. Each voucher encodes its code, owner and a hash signature that only the server can produce.')], [t('k3', 'Reward calculation'), t('ka3', 'Points come only from verified deposits (energy) or clearly labelled promotions, recorded in a ledger. The balance is computed from the ledger, applying the expiry policy first in, first out.')]])}`;
+  ${acc([[t('k1', 'Battery telemetry and data collection'), t('ka1', 'Sensors sample voltage and current several times a second; the microcontroller averages them and sends a frame with the battery ID, temperature and charge.')], [t('k2', 'QR code authentication'), t('ka2b', 'Each column has a QR code that opens a one-person connection to it. Each voucher encodes its code, owner and a hash signature that only the server can produce.')], [t('k4', 'GPS for anti-theft only'), t('ka4', 'The battery’s GPS reports its position only so a stolen battery can be found and locked. Journeys aren’t tracked and points never depend on location.')], [t('k3', 'Reward calculation'), t('ka3', 'Points come only from verified deposits (energy) or clearly labelled promotions, recorded in a ledger. The balance is computed from the ledger, applying the expiry policy first in, first out.')]])}`;
 }
 
 /* =========================================================
@@ -909,7 +979,8 @@ function alerts() {
   const A = [];
   for (const s of DB.stations) { if (s.maint) A.push(['wrench', `${s.name}: ${s.maint}`, 'st-fix', s.id]); else if (s.slotsFree <= 1) A.push(['triangle-alert', t('al_slots', '{s}: only {n} free slot(s)', { s: s.name, n: s.slotsFree }), null]); if (stationInv(s).length <= 1 && !s.maint) A.push(['battery-warning', t('al_inv', '{s}: {n} replacement batteries left', { s: s.name, n: stationInv(s).length }), 'st-restock', s.id]); }
   for (const b of Object.values(DB.batteries)) if (b.maintenance || b.health < 75) A.push(['battery-warning', t('al_b', 'Battery {id} needs service (health {h}%)', { id: b.id, h: nf(b.health, 0) }), 'b-fix', b.id]);
-  for (const i of DB.issues.filter(x => x.status === 'open')) A.push(['circle-alert', `${t('rep_l', 'Report')}: ${esc(i.kindLabel)} — ${esc(i.target)}`, 'i-fix', i.id]);
+  for (const b of Object.values(DB.batteries)) if (b.stolen) A.push(['siren', b.seen ? t('al_seen', 'Stolen battery {id} detected at {s}', { id: b.id, s: (DB.stations.find(x => x.id === b.seen.stationId) || {}).name }) : t('al_stolen', 'Battery {id} reported stolen', { id: b.id }), null]);
+  for (const i of DB.issues.filter(x => x.status === 'open' && x.kind !== 'stolen')) A.push(['circle-alert', `${t('rep_l', 'Report')}: ${esc(i.kindLabel)} — ${esc(i.target)}`, 'i-fix', i.id]);
   return A;
 }
 function mOver() {
@@ -927,15 +998,16 @@ function mStations() {
   <div class="kv"><span>${t('slots', 'Free exchange slots')}</span><b><button class="pill sm" data-act="slot" data-id="${s.id}" data-d="-1">−</button> ${s.slotsFree} / ${s.slots} <button class="pill sm" data-act="slot" data-id="${s.id}" data-d="1">+</button></b></div>
   <div class="kv"><span>${t('inv', 'Replacement batteries available')}</span><b>${stationInv(s).length}</b></div><div class="kv"><span>${t('collected', 'Energy collected')}</span><b>${fWh(stationWh(s))}</b></div><div class="kv"><span>${t('deps', 'Deposits')}</span><b>${DB.deposits.filter(d => d.stationId === s.id).length}</b></div>
   <div class="kv"><span>${t('eff', 'Transfer efficiency')}</span><b><input class="in" type="number" min="50" max="99" value="${Math.round(s.eff * 100)}" data-in="steff" data-id="${s.id}" style="width:90px;min-height:38px;text-align:right" aria-label="${t('eff', 'Transfer efficiency')}"> %</b></div>
-  <div class="btns">${s.maint ? `<button class="btn sm" data-act="st-fix" data-id="${s.id}">${ic('check')}${t('back_on', 'Back in service')}</button>` : `<button class="btn sm ghost" data-act="st-down" data-id="${s.id}">${ic('wrench')}${t('take_down', 'Mark for maintenance')}</button>`}<button class="btn sm ghost" data-act="st-restock" data-id="${s.id}">${ic('plus')}${t('restock', 'Restock')}</button></div></div>`).join('');
+  <div class="kv"><span>${t('session', 'Connection')}</span><b>${E.sessionLive(s, now()) ? `${esc(userName(s.session.uid))} · ${t('since', 'since')} ${fT(s.session.since)} <button class="pill sm" data-act="st-kick" data-id="${s.id}">${t('kick', 'Disconnect')}</button>` : t('free', 'Free')}</b></div>
+  <div class="btns">${s.maint ? `<button class="btn sm" data-act="st-fix" data-id="${s.id}">${ic('check')}${t('back_on', 'Back in service')}</button>` : `<button class="btn sm ghost" data-act="st-down" data-id="${s.id}">${ic('wrench')}${t('take_down', 'Mark for maintenance')}</button>`}<button class="btn sm ghost" data-act="st-restock" data-id="${s.id}">${ic('plus')}${t('restock', 'Restock')}</button><button class="btn sm ghost" data-act="st-qr" data-id="${s.id}">${ic('qr-code')}${t('col_qr', 'Column QR code')}</button></div></div>`).join('');
 }
 function mBatt() {
   V.bf = V.bf || 'all'; const all = Object.values(DB.batteries).filter(b => !b.retired);
-  const L = all.filter(b => V.bf === 'all' || (V.bf === 'users' && !b.owner.startsWith('station:')) || (V.bf === 'stations' && b.owner.startsWith('station:')) || (V.bf === 'maint' && (b.maintenance || b.health < 75)));
+  const L = all.filter(b => V.bf === 'all' || (V.bf === 'users' && !b.owner.startsWith('station:')) || (V.bf === 'stations' && b.owner.startsWith('station:')) || (V.bf === 'maint' && (b.maintenance || b.health < 75)) || (V.bf === 'stolen' && b.stolen));
   const owner = b => b.owner.startsWith('station:') ? (DB.stations.find(s => 'station:' + s.id === b.owner) || {}).name : userName(b.owner);
   return `<div class="grid2"><div class="stat"><div class="k">${t('total', 'Total')}</div><div class="v">${all.length}</div></div><div class="stat"><div class="k">${t('at_st', 'At stations')}</div><div class="v">${all.filter(b => b.owner.startsWith('station:')).length}</div></div><div class="stat"><div class="k">${t('with_users', 'With riders')}</div><div class="v">${all.filter(b => !b.owner.startsWith('station:')).length}</div></div><div class="stat"><div class="k">${t('need_serv', 'Need service')}</div><div class="v">${all.filter(b => b.maintenance || b.health < 75).length}</div></div></div>
-  <div class="chips" style="margin-top:14px">${[['all', t('cat_all', 'All')], ['users', t('with_users', 'With riders')], ['stations', t('at_st', 'At stations')], ['maint', t('need_serv', 'Need service')]].map(([k, l]) => `<button class="chip ${V.bf === k ? 'on' : ''}" data-act="bf" data-v="${k}">${l}</button>`).join('')}</div>
-  <div class="card" style="padding-block:4px">${L.slice(0, 60).map(b => `<div class="item" style="cursor:default">${battery(b, 46)}<span class="mid"><span class="tt mono" style="font-size:13px">${b.id}</span><span class="ds">${esc(owner(b))} · ${nf(b.stored, 1)}/${b.capWh} Wh · ${t('health', 'Health')} ${nf(b.health, 0)}% · ${nf(b.cycles, 0)} ${t('cyc_s', 'cycles')}</span></span>${b.maintenance ? `<button class="btn sm ghost" data-act="b-fix" data-id="${b.id}">${t('resolve', 'Resolve')}</button>` : `<button class="btn sm ghost" data-act="b-flag" data-id="${b.id}" aria-label="${t('flag', 'Flag for service')}">${ic('wrench')}</button>`}</div>`).join('')}</div>`;
+  <div class="chips" style="margin-top:14px">${[['all', t('cat_all', 'All')], ['users', t('with_users', 'With riders')], ['stations', t('at_st', 'At stations')], ['maint', t('need_serv', 'Need service')], ['stolen', t('stolen_s', 'Stolen')]].map(([k, l]) => `<button class="chip ${V.bf === k ? 'on' : ''}" data-act="bf" data-v="${k}">${l}</button>`).join('')}</div>
+  <div class="card" style="padding-block:4px">${L.slice(0, 60).map(b => `<div class="item" style="cursor:default">${battery(b, 46)}<span class="mid"><span class="tt mono" style="font-size:13px">${b.id}</span><span class="ds">${b.stolen ? `<span class="tag bad">${t('stolen_s', 'Stolen')}</span> ` : ''}${esc(owner(b))} · ${nf(b.stored, 1)}/${b.capWh} Wh · ${t('health', 'Health')} ${nf(b.health, 0)}% · ${nf(b.cycles, 0)} ${t('cyc_s', 'cycles')}${b.gps ? ` · GPS ${nf(b.gps.lat, 3)}, ${nf(b.gps.lng, 3)}` : ''}</span></span>${b.maintenance ? `<button class="btn sm ghost" data-act="b-fix" data-id="${b.id}">${t('resolve', 'Resolve')}</button>` : `<button class="btn sm ghost" data-act="b-flag" data-id="${b.id}" aria-label="${t('flag', 'Flag for service')}">${ic('wrench')}</button>`}</div>`).join('')}</div>`;
 }
 function mDep() {
   const recent = [...DB.deposits].sort((a, b) => b.t - a.t).slice(0, 15);
@@ -959,7 +1031,7 @@ function mAlloc() {
 }
 function mSet() {
   const s = S(), num = (k, l, st = 1, v = s[k]) => `<div><label class="f" for="s_${k}">${l}</label><input class="in" id="s_${k}" name="${k}" type="number" step="${st}" min="0" value="${v}"></div>`;
-  return `<form data-form="settings" class="card"><h3>${ic('zap')}${t('s_rew', 'Rewards')}</h3><div class="fgrid">${num('whRate', t('s_whrate', 'EcoPoints per Wh delivered'), 0.1)}${num('minDepositWh', t('s_min', 'Minimum deposit (Wh)'), 0.5)}${num('challengeBonus', t('s_bonus', 'Challenge bonus (promotional)'), 10)}${num('welcomeBonus', t('s_welcome', 'Welcome bonus (promotional)'), 10)}${num('pointValue', t('s_ptval', 'Value per point (€)'), 0.001)}${num('elecPrice', t('s_elec', 'Electricity price (€/kWh)'), 0.01)}</div>
+  return `<form data-form="settings" class="card"><h3>${ic('zap')}${t('s_rew', 'Rewards')}</h3><div class="fgrid">${num('whRate', t('s_whrate', 'EcoPoints per Wh delivered'), 0.1)}${num('minDepositWh', t('s_min', 'Minimum deposit (Wh)'), 0.5)}${num('pointValue', t('s_ptval', 'Value per point (€)'), 0.001)}${num('elecPrice', t('s_elec', 'Electricity price (€/kWh)'), 0.01)}</div>
   <label class="f" for="s_expiry">${t('s_exp', 'Points expiry policy')}</label><select class="in" id="s_expiry" name="expiry">${[['never', t('ex_never', 'Never expire (prototype default)')], ['month', t('ex_month', 'Expire at each monthly reset')], ['m3', t('ex_m3', 'Expire after 3 months')], ['m6', t('ex_m6', 'Expire after 6 months')], ['m12', t('ex_m12', 'Expire after 12 months')]].map(([k, l]) => `<option value="${k}" ${s.expiry === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
   <h3 style="margin-top:20px">${ic('battery')}${t('s_phys', 'Physics and batteries')}</h3><div class="fgrid">${num('capWh', t('s_cap', 'Default battery capacity (Wh)'), 1)}${num('mechW', t('s_mech', 'Default mechanical input (W)'), 1)}${num('genEff', t('s_geneff', 'Generator efficiency (0–1)'), 0.01)}${num('chargeEff', t('s_chg', 'Charging efficiency (0–1)'), 0.01)}${num('targetKmh', t('s_kmh', 'Default speed (km/h)'), 1)}${num('co2', t('s_co2', 'kg CO₂ per car-km'), 0.005)}${num('transferLoss', t('s_tl', 'Infrastructure losses (%)'), 1)}</div>
   <h3 style="margin-top:20px">${ic('award')}${t('s_lv', 'Monthly levels (Wh delivered)')}</h3><div class="fgrid">${['bronze', 'silver', 'gold', 'platinum'].map(k => num('lv_' + k, lvName(k), 10, s.levels[k])).join('')}</div>
@@ -999,6 +1071,58 @@ function showReceipt(id) {
 }
 
 /* =========================================================
+   About ECOFe & presentations
+   ========================================================= */
+const ABOUT = [
+  'Our project, Ferrara Recharged, proposes an innovative approach to sustainable transportation by combining electricity generation, digital technology and economic incentives to encourage citizens to cycle rather than rely on motor vehicles.',
+  'The system consists of a universal bicycle attachment that converts mechanical energy into electrical energy through electromagnetic induction, storing it in a removable rechargeable battery. Citizens can deposit and exchange their batteries at designated collection stations throughout Ferrara. The electricity collected could contribute to powering small-scale municipal infrastructure, such as LED streetlights, environmental monitoring sensors and charging stations.',
+  'To encourage participation, users would receive reward points proportional to the amount of electricity deposited, which could be exchanged for discounts, vouchers from local businesses and public transportation benefits. A dedicated mobile application would record the number of batteries deposited, the amount of electricity delivered and the rewards earned. A monthly leaderboard based on individual energy contributions would further encourage participation and friendly competition.',
+  'From an environmental perspective, reducing motor vehicle use could decrease greenhouse gas emissions, fossil fuel consumption and atmospheric pollutants, including nitrogen oxides and particulate matter. This would contribute to mitigating climate change, improving air quality and protecting biodiversity and ecosystems. Furthermore, reduced exposure to harmful pollutants and increased physical activity could improve respiratory and cardiovascular health.',
+  'The project would also support local businesses and promote environmental awareness and community engagement. However, its feasibility depends on energy generation efficiency, battery sustainability, installation costs and financial partnerships.',
+  'Ferrara’s flat landscape and established cycling culture make it particularly suitable for this initiative. Ultimately, Ferrara Recharged aims to create a continuous cycle in which sustainable transportation generates electricity, electricity generates rewards, and rewards encourage further sustainable transportation.'
+];
+function cycleArt() {
+  const nodes = [[160, 38, 'bike', t('cy1', 'Sustainable transport')], [268, 198, 'zap', t('cy2', 'Electricity')], [52, 198, 'gift', t('cy3', 'Rewards')]];
+  return `<svg viewBox="0 -26 320 290" role="img" aria-label="${t('cy_a', 'A loop: sustainable transport generates electricity, electricity generates rewards, rewards encourage more sustainable transport')}" style="display:block;width:100%;max-width:380px;margin:0 auto">
+  <defs><marker id="ah" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="14" markerHeight="14" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L10 5L0 10z" fill="#7fb21a"/></marker></defs>
+  <circle cx="160" cy="140" r="96" fill="none" stroke="var(--sagel)" stroke-width="16"/>
+  <path d="M196 52 A96 96 0 0 1 250 160" fill="none" stroke="#b8e62e" stroke-width="5" stroke-linecap="round" marker-end="url(#ah)"><animate attributeName="stroke-dasharray" values="0 400;400 0" dur="2.4s" fill="freeze"/></path>
+  <path d="M226 222 A96 96 0 0 1 94 222" fill="none" stroke="#b8e62e" stroke-width="5" stroke-linecap="round" marker-end="url(#ah)"/>
+  <path d="M70 160 A96 96 0 0 1 124 52" fill="none" stroke="#b8e62e" stroke-width="5" stroke-linecap="round" marker-end="url(#ah)"/>
+  <text x="160" y="136" text-anchor="middle" font-size="15" font-weight="800" fill="var(--ink)">Ferrara</text><text x="160" y="154" text-anchor="middle" font-size="11" fill="var(--muted)">${t('cy_c', 'a continuous cycle')}</text>
+  ${nodes.map(([x, y, i, l]) => `<circle cx="${x}" cy="${y}" r="27" fill="#1f4d36"/><foreignObject x="${x - 12}" y="${y - 12}" width="24" height="24"><div xmlns="http://www.w3.org/1999/xhtml" style="color:#b8e62e;display:grid;place-items:center;width:24px;height:24px">${ic(i)}</div></foreignObject><text x="${x}" y="${y + (y < 100 ? -36 : 44)}" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--ink)">${l}</text>`).join('')}</svg>`;
+}
+function vAbout() {
+  return `<button class="back" data-act="nav" data-v="home">${ic('chevron-left')}${t('n_home', 'Home')}</button>
+  <section class="hero" style="text-align:center;padding:26px 20px"><img src="assets/ecofe-icon-512.png" alt="" width="84" height="84" data-fallback="icon" style="display:block;margin:0 auto;border-radius:22%;box-shadow:0 0 0 3px rgba(246,242,231,.25)"><h1 style="font-size:40px;margin-top:14px">ECOFe</h1><p style="margin:6px 0 0;font-size:17px;font-weight:600;color:var(--lime)">Powering the city, one ride at a time.</p></section>
+  <article class="card about"><p class="first">${esc(ABOUT[0])}</p>${ABOUT.slice(1, 5).map(x => `<p>${esc(x)}</p>`).join('')}</article>
+  <div class="card">${cycleArt()}</div>
+  <article class="card about"><p>${esc(ABOUT[5])}</p></article>
+  <div class="btns"><button class="btn" data-act="nav" data-v="decks">${ic('presentation')}${t('decks', 'Presentations')}</button><button class="btn lime" data-act="demostart">${ic('play')}${t('demo', 'Live Demo')}</button></div>`;
+}
+const DECKS = () => window.ECO_DECKS || [];
+const slideSrc = (d, n) => `assets/presentations/${d.folder}/${String(n).padStart(2, '0')}.jpg`;
+function vDecks() {
+  return `<button class="back" data-act="nav" data-v="home">${ic('chevron-left')}${t('n_home', 'Home')}</button><h1 class="pt">${t('decks', 'Presentations')}</h1><p class="lead">${t('decks_lead', 'Our Group 4 presentations. Open one and scroll through the slides.')}</p>
+  ${DECKS().map((d, i) => `<button class="deckcard" data-act="deck" data-id="${d.id}"><img src="${slideSrc(d, 1)}" alt="" loading="lazy" width="1600" height="900"><span class="dk"><span class="tag" style="background:${d.color};color:#fff">${ic(d.icon)}${esc(tl(d.subject))}</span><b>${esc(tl(d.title))}</b><span class="sub">${esc(tl(d.desc))}</span><span class="sub" style="font-weight:700;margin-top:4px">${t('n_slides', '{n} slides', { n: d.slides })}</span></span></button>`).join('')}`;
+}
+function vDeck() {
+  const L = DECKS(), i = Math.max(0, L.findIndex(d => d.id === V.deckId)), d = L[i]; if (!d) return vDecks();
+  const nx = L[i + 1], pv = L[i - 1];
+  return `<button class="back" data-act="nav" data-v="decks">${ic('chevron-left')}${t('decks', 'Presentations')}</button>
+  <div class="row sp"><div><span class="tag" style="background:${d.color};color:#fff">${ic(d.icon)}${esc(tl(d.subject))}</span><h1 class="pt" style="margin-top:8px">${esc(tl(d.title))}</h1></div></div>
+  <div class="deckbar"><span class="pill sm" id="slideN">1 / ${d.slides}</span></div>
+  ${Array.from({ length: d.slides }, (_, k) => `<figure class="slide" data-n="${k + 1}"><img src="${slideSrc(d, k + 1)}" alt="${t('slide_n', 'Slide {n}', { n: k + 1 })}" ${k > 1 ? 'loading="lazy"' : ''} width="1600" height="900"></figure>`).join('')}
+  <div class="btns" style="margin-top:18px">${pv ? `<button class="btn ghost" data-act="deck" data-id="${pv.id}">${ic('chevron-left')}${esc(tl(pv.subject))}</button>` : ''}${nx ? `<button class="btn" data-act="deck" data-id="${nx.id}">${esc(tl(nx.subject))}${ic('chevron-right')}</button>` : `<button class="btn" data-act="nav" data-v="decks">${t('all_decks', 'All presentations')}</button>`}</div>`;
+}
+let DECK_IO = null;
+function initDeck() {
+  DECK_IO?.disconnect(); const n = $('#slideN'), d = DECKS().find(x => x.id === V.deckId); if (!n || !d) return;
+  DECK_IO = new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) n.textContent = e.target.dataset.n + ' / ' + d.slides; }, { rootMargin: '-45% 0px -45% 0px' });
+  document.querySelectorAll('.slide').forEach(f => DECK_IO.observe(f));
+}
+
+/* =========================================================
    Live Demo (14 steps)
    ========================================================= */
 const STEPS = () => [
@@ -1008,10 +1132,10 @@ const STEPS = () => [
   [t('ds4', 'Simulate electricity generation'), t('dd4', 'Watch electrical power (W) on the live graph. Try the sliders to change mechanical input or efficiency.'), t('next', 'Continue'), () => { }],
   [t('ds5', 'Watch the battery charge'), t('dd5', 'Stored energy rises as Wh = ∫P dt, minus charging losses, and stops at full capacity.'), t('next', 'Continue'), () => { }],
   [t('ds6', 'Finish the cycling session'), t('dd6', 'Ends the ride and shows the summary. No points yet.'), t('da6', 'End ride'), () => { if (R.on) endRide(); }],
-  [t('ds7', 'Locate a collection station'), t('dd7', 'Finds an available station on the Ferrara map.'), t('da7', 'Find station'), () => { const s = nearStations().find(x => x.status === 'available'); V.focus = [s.lat, s.lng]; V.view = 'stations'; render(); setTimeout(() => showStation(s.id), 300); DEMO.station = s.id; }],
-  [t('ds8', 'Deposit the battery'), t('dd8', 'The station scans the battery’s ID and checks ownership and duplicates.'), t('da8', 'Deposit'), () => { depStart(DEMO.station || DB.stations[0].id); D.bid = me().batteryId; D.step = 3; depRender(); }],
-  [t('ds9', 'Verify the energy delivered'), t('dd9', 'The simulated station meter measures what actually arrives and the loss.'), t('da9', 'Measure'), () => { if (!D) return; if (D.step === 3) D.step = 4; depMeasure(); }],
-  [t('ds10', 'Receive EcoPoints'), t('dd10', 'Confirming locks the transaction ID and awards points for delivered energy only.'), t('da10', 'Confirm deposit'), () => { if (D && D.step === 5) depConfirm(); }],
+  [t('ds7', 'Locate a collection station'), t('dd7', 'Finds an available station on the Ferrara map.'), t('da7', 'Find station'), () => { const s = nearStations().find(x => x.status !== 'unavailable' && !E.sessionLive(x, now())) || DB.stations[0]; V.focus = [s.lat, s.lng]; V.view = 'stations'; render(); setTimeout(() => showStation(s.id), 300); DEMO.station = s.id; }],
+  [t('ds8b', 'Scan the column’s QR code'), t('dd8b', 'Your phone connects to the column. Only one person can be connected at a time.'), t('da8b', 'Scan QR'), () => { closeSheet(); connectTo(DEMO.station || DB.stations[0].id); }],
+  [t('ds9b', 'Insert the battery'), t('dd9b', 'The column takes the battery, extracts the energy and measures how much arrives.'), t('da9b', 'Insert battery'), () => { V.view = 'column'; colInsert(me().batteryId); }],
+  [t('ds10b', 'Points arrive — then disconnect'), t('dd10b', 'EcoPoints for the measured energy are loaded into the app. Disconnecting frees the column for the next person.'), t('da10b', 'Disconnect'), () => { if (COL.phase === 'measuring') colFinish(); colDisconnect(); }],
   [t('ds11', 'Move up the monthly leaderboard'), t('dd11', 'Rankings use Wh delivered this month.'), t('da11', 'Open leaderboard'), () => { closeSheet(); D = null; V.view = 'board'; V.bTab = 'user'; V.bMonth = null; }],
   [t('ds12', 'Redeem a local business voucher'), t('dd12', 'Spends EcoPoints on a simulated offer and creates a signed QR voucher.'), t('da12', 'Redeem'), () => { V.view = 'rewards'; V.rTab = 'market'; render(); const u = me(), bal = balanceOf(u).balance, r = DB.rewards.filter(x => x.stock > 0 && x.expires > now() && x.cost <= bal).sort((a, b) => a.cost - b.cost)[0]; if (r) redeemSheet(r.id); else toast(t('no_aff', 'Not enough points for an offer yet.')); }],
   [t('ds13', 'View the community contribution'), t('dd13', 'Powering Ferrara now includes your delivered energy.'), t('da13', 'Open Powering Ferrara'), () => { closeSheet(); V.view = 'community'; V.cScope = 'all'; }],
@@ -1086,20 +1210,20 @@ const ACT = {
   reattach: el => { const b = DB.batteries[el.dataset.id]; b.deposited = false; b.connected = true; save(); render(); toast(t('reattached', 'Battery reattached and ready to charge.')); },
   report: el => { const u = me(), b = activeBatt(u), k = el.dataset.kind; sheet(`<h2>${t('report', 'Report a problem')}</h2><form data-form="report" data-kind="${k}"><label class="f" for="rk">${t('issue', 'What’s wrong?')}</label><select class="in" id="rk" name="kind">${[['nocharge', t('i1', 'Won’t charge')], ['damage', t('i2', 'Physical damage')], ['heat', t('i3', 'Overheating')], ['notfound', t('i4', 'Not detected')], ['other', t('i5', 'Other')]].map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select><label class="f" for="rt">${t('details', 'Details')}</label><textarea class="in" id="rt" name="text" maxlength="300"></textarea><p class="sub">${k === 'battery' && b ? t('rep_b', 'Battery {id} will be marked as needing maintenance until an operator resolves it.', { id: b.id }) : t('rep_d', 'Sent to the municipality’s maintenance list.')}</p><div class="btns"><button type="button" class="btn ghost" data-act="close">${t('cancel', 'Cancel')}</button><button class="btn">${t('send', 'Send report')}</button></div></form>`); },
   'ride-start': startRide, 'ride-pause': () => { R.paused = true; R.st.pe = 0; render(); }, 'ride-resume': () => { R.paused = false; R.last = performance.now(); render(); }, 'ride-end': endRide, 'ride-summary': el => rideSummary(el.dataset.id),
-  accel: el => { R.prm.accel = +el.dataset.v; render(); }, spsrc: el => { R.prm.speedSource = el.dataset.v; if (R.on) { if (el.dataset.v === 'gps') startGps(); else stopGps(); } render(); },
+  accel: el => { R.prm.accel = +el.dataset.v; render(); },
   ble: async () => {
     if (!navigator.bluetooth) return sheet(`<h2>${t('ble_t', 'Hardware connection')}</h2><p class="sub">${t('ble_no', 'Web Bluetooth isn’t available in this browser or preview. A future ECOFe prototype (ESP32 + sensors) would connect here and send the same telemetry frames shown in the app. No hardware is connected.')}</p><div class="btns"><button class="btn" data-act="close">${t('ok', 'OK')}</button></div>`);
     try { await navigator.bluetooth.requestDevice({ filters: [{ namePrefix: 'ECOFe' }], optionalServices: ['0000ec0f-0000-1000-8000-00805f9b34fb'] }); toast(t('ble_found', 'Device found — telemetry parsing for real hardware is not implemented in this prototype.')); } catch (e) { toast(t('ble_none', 'No ECOFe hardware found. All readings stay simulated.')); }
   },
   station: el => showStation(el.dataset.id), locate,
-  'dep-start': el => depStart(el.dataset.id, !!el.dataset.ex), 'dep-st': el => { D.stationId = el.dataset.id; D.step = 2; depRender(); },
-  'dep-hint': () => { D.bid = D.hint; const i = $('#dbid'); if (i) i.value = D.bid; },
-  'dep-id': () => { D.bid = ($('#dbid')?.value || '').trim().toUpperCase().replace(/^ECOFE-BAT:/, ''); if (!D.bid) return toast(t('e_noid', 'Enter or scan the battery ID.')); D.step = 3; depRender(); },
-  'dep-next': () => { D.step = 4; depRender(); }, 'dep-back': () => { D.step = Math.max(D.stationId ? 2 : 1, D.step - 1); depRender(); },
-  'dep-meter': el => { D.meter = el.dataset.v; depRender(); }, 'dep-measure': depMeasure, 'dep-confirm': depConfirm,
-  'dep-exchange': () => { doExchange(); render(); depRender(); }, 'dep-keep': () => { const b = DB.batteries[D.receipt.batteryId]; b.deposited = false; b.connected = true; save(); D = null; closeSheet(); render(); toast(t('reattached', 'Battery reattached and ready to charge.')); },
-  'dep-close': () => { D = null; closeSheet(); render(); },
-  scan: () => openScan(id => { D.bid = id.toUpperCase(); D.step = 3; depRender(); }), 'scan-close': () => { stopScan(); SCAN.back(); },
+  'col-scan': el => scanColumn(el.dataset.id), 'col-insert': el => colInsert(el.dataset.id), 'col-take': () => { colTakeBack(); render(); toast(t('took_back', 'Battery back on your bike, empty and ready to charge.')); }, 'col-swap': () => { colSwap(); render(); }, 'col-disc': colDisconnect,
+  'scan-sim': el => scanned(el.dataset.v), 'scan-close': () => { stopScan(); closeSheet(); },
+  stolen: el => sheet(`<h2>${t('at_q', 'Report this battery stolen?')}</h2><p class="sub">${t('at_qp', 'It will be locked: no column will accept it, and if someone inserts it the column keeps it and alerts the operator.')}</p><div class="btns"><button class="btn ghost" data-act="close">${t('cancel', 'Cancel')}</button><button class="btn bad" data-act="stolenok" data-id="${el.dataset.id}">${t('at_report', 'Report stolen')}</button></div>`),
+  stolenok: el => { const b = DB.batteries[el.dataset.id]; if (R.on && R.bid === b.id) endRide(); b.stolen = true; b.connected = false; b.stolenAt = now(); DB.issues.push({ id: 'I-' + uid(), uid: me().id, batteryId: b.id, target: b.id, kind: 'stolen', kindLabel: t('stolen_s', 'Stolen'), text: '', t: now(), status: 'open' }); save(); closeSheet(); render(); },
+  found: el => { const b = DB.batteries[el.dataset.id]; b.stolen = false; b.seen = null; b.connected = true; DB.issues.filter(i => i.batteryId === b.id && i.kind === 'stolen').forEach(i => i.status = 'resolved'); save(); render(); toast(t('at_ok', 'Battery unlocked.')); },
+  'st-kick': el => { const s = DB.stations.find(x => x.id === el.dataset.id); s.session = null; syncStation(s); save(); render(); },
+  'st-qr': el => { const s = DB.stations.find(x => x.id === el.dataset.id); sheet(`<h2>${esc(s.name)}</h2><p class="sub" style="margin:4px 0 0">${t('qr_p', 'Print this code on the column, or show it on a second screen and scan it with a phone during the presentation.')}</p>${qrSvg('ECOFE-ST:' + s.id).replace('class="qr"', 'class="qr" style="width:260px;height:260px"')}<div class="code" style="font-size:16px">ECOFE-ST:${s.id}</div><div class="btns"><button class="btn" data-act="close">${t('close', 'Close')}</button></div>`); },
+  deck: el => { V.deckId = el.dataset.id; go('deck'); },
   vscan: () => openScan((id, raw) => { const i = $('#vcode'); if (i) { i.value = raw; i.form.requestSubmit(); } }),
   receipt: el => showReceipt(el.dataset.id),
   rtab: el => { V.rTab = el.dataset.v; render(); }, rcat: el => { V.rCat = el.dataset.v; render(); },
@@ -1107,7 +1231,6 @@ const ACT = {
   redeemok: async el => { const u = me(), r = DB.rewards.find(x => x.id === el.dataset.id); if (!r || r.stock < 1 || balanceOf(u).balance < r.cost) return closeSheet(); el.disabled = true; r.stock--; const v = await issueVoucher(DB, u, r); V.rTab = 'mine'; render(); showVoucher(v); },
   voucher: el => { const v = DB.vouchers.find(x => x.id === el.dataset.id); if (v) showVoucher(v); },
   btab: el => { V.bTab = el.dataset.v; render(); }, bmonth: el => { V.bMonth = el.dataset.v === curMonth() ? null : el.dataset.v; render(); },
-  claim: el => { const u = me(), wk = E.dayKey(E.weekStart(now())); u.claims[wk] = u.claims[wk] || []; if (u.claims[wk].includes(el.dataset.id)) return; u.claims[wk].push(el.dataset.id); DB.ledger.push({ id: 'L-' + uid(), uid: u.id, t: now(), kind: 'promo', pts: S().challengeBonus, ref: 'ch-' + el.dataset.id, label: 'challenge' }); save(); render(); toast(t('claimed_t', '+{p} promotional EcoPoints', { p: S().challengeBonus })); },
   cscope: el => { V.cScope = el.dataset.v; render(); }, stab: el => { V.sTab = el.dataset.v; render(); }, chg: el => { V.chg = el.dataset.v === '1'; render(); },
   mtab: el => { V.mTab = el.dataset.v; render(); }, bf: el => { V.bf = el.dataset.v; render(); },
   slot: el => { const s = DB.stations.find(x => x.id === el.dataset.id); s.slotsFree = E.clamp(s.slotsFree + +el.dataset.d, 0, s.slots); syncStation(s); save(); render(); },
@@ -1154,7 +1277,7 @@ document.addEventListener('submit', async e => {
     else {
       if (!(fd.name || '').trim()) return er.textContent = t('e_name', 'Enter your first name.'); if (ex) return er.textContent = t('e_exists', 'An account with this email already exists. Log in instead.'); if (!fd.ok) return er.textContent = t('e_ok', 'Please tick the box to continue.');
       const nu = { id: uid(), name: fd.name.trim().slice(0, 30), email: em, hash: h, hood: fd.hood, school: fd.school, color: COLORS[0], created: now(), claims: {}, lastMonth: curMonth() };
-      DB.users[nu.id] = nu; DB.ledger.push({ id: 'L-welcome-' + nu.id, uid: nu.id, t: now(), kind: 'promo', pts: S().welcomeBonus, ref: 'welcome', label: 'welcome' }); DB.session = nu.id;
+      DB.users[nu.id] = nu; DB.session = nu.id;
     }
     save(); V.view = 'home'; render(); checkMonth(); if (MIGRATED && k === 'login') toast(t('migrated', '{n} FerraraGo account(s) carried over to ECOFe.', { n: MIGRATED })); return;
   }
@@ -1182,7 +1305,7 @@ document.addEventListener('submit', async e => {
     const s = S(), n = x => Math.max(0, +fd[x] || 0), lv = { bronze: n('lv_bronze'), silver: n('lv_silver'), gold: n('lv_gold'), platinum: n('lv_platinum') };
     if (!(lv.bronze < lv.silver && lv.silver < lv.gold && lv.gold < lv.platinum)) return toast(t('e_lv', 'Each level must need more energy than the one before.'));
     if (!(n('whRate') > 0)) return toast(t('e_rate', 'The conversion rate must be greater than zero.'));
-    Object.assign(s, { whRate: n('whRate'), minDepositWh: n('minDepositWh'), challengeBonus: n('challengeBonus'), welcomeBonus: n('welcomeBonus'), pointValue: n('pointValue'), elecPrice: n('elecPrice'), expiry: fd.expiry, capWh: E.clamp(n('capWh'), 5, 2000), mechW: n('mechW'), genEff: E.clamp(n('genEff'), 0.05, 1), chargeEff: E.clamp(n('chargeEff'), 0.05, 1), targetKmh: E.clamp(n('targetKmh'), 1, 40), co2: n('co2'), transferLoss: E.clamp(n('transferLoss'), 0, 90), levels: lv, chWh: n('chWh') || 1, chDeposits: n('chDeposits') || 1, chKm: n('chKm') || 1 });
+    Object.assign(s, { whRate: n('whRate'), minDepositWh: n('minDepositWh'), pointValue: n('pointValue'), elecPrice: n('elecPrice'), expiry: fd.expiry, capWh: E.clamp(n('capWh'), 5, 2000), mechW: n('mechW'), genEff: E.clamp(n('genEff'), 0.05, 1), chargeEff: E.clamp(n('chargeEff'), 0.05, 1), targetKmh: E.clamp(n('targetKmh'), 1, 40), co2: n('co2'), transferLoss: E.clamp(n('transferLoss'), 0, 90), levels: lv, chWh: n('chWh') || 1, chDeposits: n('chDeposits') || 1, chKm: n('chKm') || 1 });
     if (!R.on) R.prm = null; save(); render(); toast(t('saved', 'Saved.'));
   }
   if (k === 'txcheck') {
@@ -1200,7 +1323,7 @@ document.addEventListener('submit', async e => {
   }
 });
 ACT.markused = el => { const v = DB.vouchers.find(x => x.id === el.dataset.id); if (v && !v.used) { v.used = true; v.usedAt = now(); save(); $('#vres').innerHTML = `<ul class="errs ok"><li>${ic('check')}${t('marked', 'Voucher marked as used.')}</li></ul>`; icons(); } };
-addEventListener('keydown', e => { if (e.key === 'Escape' && !D) closeSheet(); });
+addEventListener('keydown', e => { if (e.key === 'Escape') { stopScan(); closeSheet(); } });
 addEventListener('pagehide', save);
 
 /* ---------- start ---------- */
