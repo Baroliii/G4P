@@ -81,6 +81,7 @@
   ECO.wear = (b, addedWh) => { const cyc = addedWh / Math.max(1, b.capWh); b.cycles = (b.cycles || 0) + cyc; b.health = clamp((b.health ?? 100) - cyc * 0.025, 0, 100); return b; };
   ECO.batteryState = (b, opt = {}) => {
     if (!b) return 'none';
+    if (b.stolen) return 'stolen';
     if (b.maintenance) return 'maintenance';
     if (b.deposited) return 'deposited';
     if (opt.charging) return 'charging';
@@ -106,8 +107,9 @@
   /** Returns a list of reasons a deposit must be refused (empty list = allowed). */
   ECO.checkDeposit = (db, req, set) => {
     const E = [], b = db.batteries[req.batteryId], s = db.stations.find(x => x.id === req.stationId);
-    if (!s) E.push('station_missing'); else { if (s.status === 'unavailable') E.push('station_down'); if (s.slotsFree < 1) E.push('station_full'); }
+    if (!s) E.push('station_missing'); else { if (s.status === 'unavailable') E.push('station_down'); if (s.slotsFree < 1) E.push('station_full'); if (!s.session || s.session.uid !== req.uid) E.push('not_connected'); }
     if (!b) { E.push('battery_unknown'); return E; }
+    if (b.stolen) E.push('battery_stolen');
     if (b.owner !== req.uid) E.push('battery_owner');
     if (b.maintenance) E.push('battery_maint');
     if (b.charging) E.push('battery_charging');
@@ -130,7 +132,27 @@
     b.stored = 0; b.deposited = true; b.depositSeq = b.chargeSeq; b.connected = false;
     (b.history = b.history || []).push({ t: now, kind: 'deposit', wh: tr.delivered, ref: tx });
     s.collectedWh = r2((s.collectedWh || 0) + tr.delivered); s.deposits = (s.deposits || 0) + 1;
+    if (s.session) { s.session.last = now; (s.session.deposits = s.session.deposits || []).push(tx); }
     return d;
+  };
+
+  /* ---------- station connection (scan the QR on the column, deposit, disconnect) ---------- */
+  ECO.SESSION_TIMEOUT = 15 * 60e3;
+  ECO.sessionLive = (s, now) => !!(s && s.session && (s.session.fixed || now - s.session.last < ECO.SESSION_TIMEOUT));
+  /** Connect a user to a column. One user per column, one column per user. Returns a list of refusal codes. */
+  ECO.connect = (db, stationId, uid, now) => {
+    const s = db.stations.find(x => x.id === stationId);
+    if (!s) return ['station_missing'];
+    if (s.status === 'unavailable') return ['station_down'];
+    if (ECO.sessionLive(s, now) && s.session.uid !== uid) return ['station_busy'];
+    for (const o of db.stations) if (o !== s && o.session && o.session.uid === uid) o.session = null;
+    s.session = { uid, since: now, last: now, deposits: [] };
+    return [];
+  };
+  ECO.disconnect = (db, stationId, uid) => {
+    const s = db.stations.find(x => x.id === stationId);
+    if (!s || !s.session || s.session.uid !== uid) return null;
+    const done = s.session; s.session = null; return done;
   };
 
   /* ---------- EcoPoints balance with an expiry policy (first in, first out) ---------- */
