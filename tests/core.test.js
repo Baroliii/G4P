@@ -9,7 +9,7 @@ function db() {
   return {
     users: { u1: { id: 'u1', school: 'A', hood: 'Giardino' }, u2: { id: 'u2', school: 'B', hood: 'Doro' } },
     batteries: { B1: { id: 'B1', owner: 'u1', capWh: 50, health: 100, stored: 40, chargeSeq: 1, connected: true } },
-    stations: [{ id: 'S1', eff: 0.92, status: 'available', slotsFree: 3, collectedWh: 0 }],
+    stations: [{ id: 'S1', eff: 0.92, status: 'available', slotsFree: 3, collectedWh: 0, session: { uid: 'u1', since: 0, last: Date.now() } }],
     deposits: [], ledger: []
   };
 }
@@ -119,4 +119,30 @@ test('telemetry frames: power = V × I and ranges are checked', () => {
   assert.deepEqual(ECO.validateFrame(f), []);
   assert.ok(ECO.validateFrame({ ...f, power: 50 }).length > 0);
   assert.ok(ECO.validateFrame({ ...f, source: 'magic' }).length > 0);
+});
+
+test('connecting to a column: one user at a time, then disconnect frees it', () => {
+  const d = db(); d.stations[0].session = null; const t = Date.now();
+  assert.deepEqual(ECO.connect(d, 'S1', 'u1', t), []);
+  assert.deepEqual(ECO.connect(d, 'S1', 'u2', t), ['station_busy']);
+  assert.equal(ECO.disconnect(d, 'S1', 'u2'), null, 'only the connected user can disconnect');
+  assert.ok(ECO.disconnect(d, 'S1', 'u1'));
+  assert.deepEqual(ECO.connect(d, 'S1', 'u2', t), [], 'free again for the next person');
+  d.stations[0].session.last = t - ECO.SESSION_TIMEOUT - 1;
+  assert.deepEqual(ECO.connect(d, 'S1', 'u1', t), [], 'an abandoned session times out');
+});
+
+test('points only after the column has measured a battery, and only while connected', () => {
+  const d = db(); d.stations[0].session = null;
+  assert.throws(() => ECO.deposit(d, { uid: 'u1', batteryId: 'B1', stationId: 'S1' }, SET, Date.now()), /not_connected/);
+  assert.equal(d.ledger.length, 0);
+  ECO.connect(d, 'S1', 'u1', Date.now());
+  const r = ECO.deposit(d, { uid: 'u1', batteryId: 'B1', stationId: 'S1' }, SET, Date.now());
+  assert.deepEqual(d.stations[0].session.deposits, [r.id]);
+});
+
+test('a battery reported stolen is refused by every column', () => {
+  const d = db(); d.batteries.B1.stolen = true;
+  assert.throws(() => ECO.deposit(d, { uid: 'u1', batteryId: 'B1', stationId: 'S1' }, SET, Date.now()), /battery_stolen/);
+  assert.equal(d.ledger.length, 0);
 });
