@@ -2,7 +2,18 @@
  
 **Powering the city, one ride at a time.**
  
-ECOFe is a prototype sustainable-mobility platform for Ferrara, built for an IB Collaborative Sciences Project (Group 4). Cyclists generate electricity with a bicycle attachment, store it in removable batteries and deliver it to collection stations. EcoPoints are awarded only for **verified energy delivered** at a station, and can be spent with local businesses.
+ECOFe is a prototype sustainable-mobility platform for Ferrara, built for an IB Collaborative Sciences Project (Group 4). Cyclists generate electricity with a bicycle attachment, store it in removable batteries and deliver it to collection columns. EcoPoints can be spent with local businesses.
+ 
+**The only way to earn EcoPoints is at a column:**
+ 
+1. Scan the QR code on the column. This connects your phone to the column, and only one person can be connected at a time.
+2. Insert the battery. The column takes it, extracts the stored energy and measures how much arrives.
+3. The column sends the measured energy to the app, which converts it into EcoPoints (1 Wh = 5 points).
+4. Tap **Disconnect** so the next person can connect. Sessions also end on their own after 15 minutes without activity.
+ 
+There are no welcome bonuses or challenge bonuses. The weekly goals are for motivation only.
+ 
+**The battery's GPS is for anti-theft only.** It doesn't track journeys and never affects points. A battery reported stolen is locked: no column accepts it, and if someone inserts it, the column records where it was found and alerts the operator.
  
 > **Everything in this prototype is simulated.** No physical attachment, battery, station, business or municipal partnership exists. The app labels every piece of simulated data as simulated.
  
@@ -35,7 +46,8 @@ Libraries are loaded from CDNs. No API keys or paid services are needed:
  
 * **Try the demo account** on the sign-in screen opens Giulia's account, which comes with about 10 weeks of sample rides and deposits.
 * **Menu → Live Demo** starts a guided 14-step walkthrough for the presentation: connect an attachment and an empty battery, ride at ×300 speed, deposit, verify, earn points, climb the leaderboard, redeem a voucher, view the community total and simulate the monthly reset. When you finish, press **Return to real time**.
-* **Municipality dashboard**: demo PIN `2026`.
+* **Municipality dashboard**: demo PIN `2026`. **Stations → Column QR code** shows each column's QR. Show it on a second screen and scan it with a phone during the presentation. Inside Claude's preview the camera is blocked, so use **Simulate scanning (demo)** instead.
+* **Menu → About ECOFe** shows the project text, and **Menu → Presentations** shows the four Group 4 presentations as scrollable slides.
  
 ### Tests
  
@@ -43,7 +55,7 @@ Libraries are loaded from CDNs. No API keys or paid services are needed:
 npm test              # or: node --test tests/core.test.js
 ```
  
-There are 12 tests. They cover the energy integration, battery capacity limits, charging efficiency and energy conservation, reward conversion (10/25/50/100 Wh → 50/125/250/500 points), refused duplicate deposits and reused transaction IDs, the Europe/Rome monthly reset (including New Year and summer time), ranking by Wh, FIFO points expiry, device operating time and telemetry validation.
+There are 15 tests. The newest check the column connection (one user at a time, disconnect, timeout), that points are only given while connected, and that stolen batteries are refused. They cover the energy integration, battery capacity limits, charging efficiency and energy conservation, reward conversion (10/25/50/100 Wh → 50/125/250/500 points), refused duplicate deposits and reused transaction IDs, the Europe/Rome monthly reset (including New Year and summer time), ranking by Wh, FIFO points expiry, device operating time and telemetry validation.
  
 ---
  
@@ -56,6 +68,8 @@ assets/             logos and icons (see below)
 js/core.js          all calculations (pure functions, also used by the tests)
 js/app.js           interface, storage, simulation, deposits, map, live demo
 js/i18n-it.js       Italian translation (English is built in)
+js/decks.js         list of presentations (titles, slide counts, order)
+assets/presentations/<folder>/01.jpg …   slide images
 tests/core.test.js  automated tests (Node 18+)
 ```
  
@@ -69,7 +83,18 @@ tests/core.test.js  automated tests (Node 18+)
 | `apple-touch-icon.png` | Leaf icon for iPhone home screens (180 × 180) |
 | `favicon-32.png` | Browser tab icon |
  
-To change a logo, replace the file and keep the same name. If a file is missing, the app falls back to a built-in drawn logo.
+To change a logo, replace the file and keep the same name.
+ 
+### Presentations (`assets/presentations/`)
+ 
+| Order | Folder | Presentation |
+|---|---|---|
+| 1 | `1-four-sciences` | ECOFe Four Sciences (10 slides) |
+| 2 | `2-physics` | Energy from biking: ECOFe V2 (11 slides) |
+| 3 | `3-chemistry` | The Chemistry of Cycling Energy (12 slides) |
+| 4 | `4-biology` | A greener Ferrara through cycling (9 slides) |
+ 
+Each slide is a JPG named `01.jpg`, `02.jpg` and so on. To replace a presentation, export its slides as JPGs into its folder and update the slide count in `js/decks.js`. The order in that file is the order shown in the app. If a file is missing, the app falls back to a built-in drawn logo.
  
 Every number in the interface comes from `js/core.js`, so results are consistent across the app.
  
